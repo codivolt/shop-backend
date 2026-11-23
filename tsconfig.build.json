@@ -2,6 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": "./src",
+    "ignoreDeprecations": "5.0",
     "useDefineForClassFields": false,
     "strictPropertyInitialization": false
   },
