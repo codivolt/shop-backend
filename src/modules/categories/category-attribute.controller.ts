@@ -62,8 +62,6 @@ export class CategoryAttributeController {
     description: 'لیست ویژگی‌ها',
     type: [CategoryAttributeResponse],
   })
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
-  @Permissions(PERMISSIONS.CATEGORIES_ATTRIBUTES_VIEW)
   async findAll(
     @Param('categoryId') categoryId: string,
   ): Promise<CategoryAttributeResponse[]> {

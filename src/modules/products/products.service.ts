@@ -310,6 +310,8 @@ export class ProductsService {
       qb.andWhere('product.price <= :maxPrice', { maxPrice: query.maxPrice });
     }
 
+    this.applyAttributeFilters(qb, query.attributes);
+
     const search = query.search?.trim();
     if (search) {
       qb.andWhere(
@@ -322,6 +324,73 @@ export class ProductsService {
     }
 
     return qb.orderBy('product.createdAt', 'DESC').skip(skip).take(limit);
+  }
+
+  private parseAttributeFilters(
+    raw?: string,
+  ): Array<{ attributeId: string; values: string[] }> {
+    if (!raw) return [];
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return [];
+    }
+
+    const filters: Array<{ attributeId: string; values: string[] }> = [];
+    for (const [attributeId, value] of Object.entries(
+      parsed as Record<string, unknown>,
+    )) {
+      const values = Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string')
+        : typeof value === 'string'
+          ? [value]
+          : [];
+
+      if (attributeId && values.length > 0) {
+        filters.push({ attributeId, values });
+      }
+    }
+
+    return filters;
+  }
+
+  private applyAttributeFilters(
+    qb: SelectQueryBuilder<Product>,
+    raw?: string,
+  ): void {
+    const filters = this.parseAttributeFilters(raw);
+    let index = 0;
+
+    for (const { attributeId, values } of filters) {
+      const alias = `attrFilter${index}`;
+      const attributeParam = `${alias}AttributeId`;
+      const valueParams: string[] = [];
+      const parameters: Record<string, string> = {
+        [attributeParam]: attributeId,
+      };
+
+      values.forEach((value, valueIndex) => {
+        const key = `${alias}Value${valueIndex}`;
+        valueParams.push(`:${key}`);
+        parameters[key] = value;
+      });
+
+      qb.andWhere(
+        `EXISTS (SELECT 1 FROM product_attribute_values ${alias} ` +
+          `WHERE ${alias}.productId = product.id ` +
+          `AND ${alias}.attributeId = :${attributeParam} ` +
+          `AND ${alias}.value IN (${valueParams.join(', ')}))`,
+        parameters,
+      );
+
+      index += 1;
+    }
   }
 
   private async assertRelationsExist(
