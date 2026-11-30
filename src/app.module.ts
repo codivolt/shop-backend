@@ -16,6 +16,7 @@ import { FavoritesModule } from './modules/favorites/favorites.module';
 import { AddressesModule } from './modules/addresses/addresses.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { BrandsModule } from './modules/brands/brands.module';
+import { ArticlesModule } from './modules/articles/articles.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SearchModule } from './modules/search/search.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
@@ -52,6 +53,7 @@ import { AuditInterceptor } from './modules/audit/audit.interceptor';
     AddressesModule,
     OrdersModule,
     BrandsModule,
+    ArticlesModule,
     NotificationsModule,
     SearchModule,
     PermissionsModule,

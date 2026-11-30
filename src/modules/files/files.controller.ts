@@ -75,6 +75,15 @@ export class FilesController {
     await this.serve('categories', filename, res, 'inline', true);
   }
 
+  @Get('articles/:filename')
+  @Get('uploads/articles/:filename')
+  async serveArticleImage(
+    @Param('filename') filename: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.serve('articles', filename, res, 'inline', true);
+  }
+
   private assertSafeFilename(filename: string): void {
     if (!/^[A-Za-z0-9._-]+$/.test(filename)) {
       throw new ForbiddenException('نام فایل نامعتبر است');

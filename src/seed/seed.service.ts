@@ -38,6 +38,22 @@ const DEFAULT_PERMISSIONS = [
   { key: 'brands.create', name: 'ایجاد برند', description: 'ایجاد برند جدید' },
   { key: 'brands.update', name: 'ویرایش برند', description: 'بروزرسانی برند' },
   {
+    key: 'articles.view',
+    name: 'مشاهده مقالات',
+    description: 'مشاهده لیست مقالات',
+  },
+  {
+    key: 'articles.create',
+    name: 'ایجاد مقاله',
+    description: 'ایجاد مقاله جدید',
+  },
+  {
+    key: 'articles.update',
+    name: 'ویرایش مقاله',
+    description: 'بروزرسانی مقاله',
+  },
+  { key: 'articles.delete', name: 'حذف مقاله', description: 'حذف مقاله' },
+  {
     key: 'categories.view',
     name: 'مشاهده دسته‌بندی‌ها',
     description: 'مشاهده لیست دسته‌بندی‌ها',
