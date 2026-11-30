@@ -148,6 +148,7 @@ const DEFAULT_USERS = [
     firstName: 'سوپر',
     lastName: 'مدیر',
     phone: '09120000000',
+    referralCode: 'SUPER001',
     isActive: true,
   },
   {
@@ -157,6 +158,7 @@ const DEFAULT_USERS = [
     firstName: 'مدیر',
     lastName: 'سیستم',
     phone: '09120000001',
+    referralCode: 'ADMIN01',
     isActive: true,
   },
   {
@@ -166,6 +168,7 @@ const DEFAULT_USERS = [
     firstName: 'مشتری',
     lastName: 'نمونه',
     phone: '09120000002',
+    referralCode: 'CUST01',
     isActive: true,
   },
 ];
@@ -261,32 +264,43 @@ export class SeedService implements OnModuleInit {
       'SEED_ADMIN_PASSWORD',
       'Admin@123',
     );
+    const adminPhone = this.configService.get<string>(
+      'SEED_ADMIN_PHONE',
+      adminEmail,
+    );
 
     for (const u of DEFAULT_USERS) {
       const email = u.role === UserRole.SUPER_ADMIN ? adminEmail : u.email;
       const password =
         u.role === UserRole.SUPER_ADMIN ? adminPassword : u.password;
+      const phone = u.role === UserRole.SUPER_ADMIN ? adminPhone : u.phone;
 
       const existing = await manager.findOne(User, {
         where: { email },
       });
-      if (existing) {
-        continue;
-      }
 
-      const user = manager.create(User, {
+      const data = {
         email,
         password,
         role: u.role,
         firstName: u.firstName,
         lastName: u.lastName,
-        phone: u.phone,
+        phone,
+        referralCode: u.referralCode,
         isActive: u.isActive,
         passwordSetAt: new Date(),
-      });
+      };
 
+      if (existing) {
+        manager.merge(User, existing, data);
+        await manager.save(User, existing);
+        this.logger.log(`کاربر ${email} با نقش ${u.role} به‌روزرسانی شد`);
+        continue;
+      }
+
+      const user = manager.create(User, data);
       await manager.save(User, user);
-      this.logger.log(`کاربر ${u.email} با نقش ${u.role} ایجاد شد`);
+      this.logger.log(`کاربر ${email} با نقش ${u.role} ایجاد شد`);
     }
   }
 

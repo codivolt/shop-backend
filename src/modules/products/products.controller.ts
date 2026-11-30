@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -8,7 +9,10 @@ import {
   Body,
   Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
   ApiOperation,
@@ -16,6 +20,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiParam,
+  ApiConsumes,
 } from '@nestjs/swagger';
 import { ProductsService } from './products.service';
 import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
@@ -30,12 +35,17 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { UserRole } from '../users/users.entity';
 import { PERMISSIONS } from '../auth/constants';
+import { validateImageFile, processAndSaveImage, MAX_FILE_SIZE } from '../../common/utils/secure-upload.util';
+import { StorageService } from '../storage/storage.service';
 
 @ApiTags('محصولات')
 @ApiBearerAuth('access-token')
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(
+    private readonly productsService: ProductsService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'ایجاد محصول جدید (فقط ادمین)' })
@@ -114,5 +124,42 @@ export class ProductsController {
   @Permissions(PERMISSIONS.PRODUCTS_DELETE)
   async remove(@Param('id') id: string): Promise<void> {
     return this.productsService.remove(id);
+  }
+
+  @Get('featured/list')
+  @ApiOperation({ summary: 'لیست محصولات پیشنهادی' })
+  @ApiResponse({ status: 200, description: 'لیست محصولات پیشنهادی', type: [Product] })
+  async getFeatured(): Promise<Product[]> {
+    return this.productsService.getFeatured();
+  }
+
+  @Post('upload-image')
+  @ApiOperation({ summary: 'آپلود تصویر محصول (فقط ادمین)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, description: 'تصویر آپلود شد', schema: { type: 'object', properties: { imageUrl: { type: 'string' } } } })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.PRODUCTS_CREATE)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }))
+  async uploadImage(
+    @UploadedFile() file?: Express.Multer.File,
+  ): Promise<{ imageUrl: string }> {
+    if (!file) {
+      throw new BadRequestException('فایل تصویر را انتخاب کنید');
+    }
+
+    validateImageFile(file);
+
+    const filename = await processAndSaveImage(file, 'products', this.storage, { width: 1920, height: 1920 });
+
+    return { imageUrl: `/files/products/${filename}` };
   }
 }

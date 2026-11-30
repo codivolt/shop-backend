@@ -6,8 +6,12 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   OneToMany,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
 import { OrderItem } from './order-item.entity';
+import { ReceiptHistory } from './receipt-history.entity';
+import { User } from '../users/users.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 
 export enum OrderStatus {
@@ -16,6 +20,7 @@ export enum OrderStatus {
   SHIPPED = 'shipped',
   DELIVERED = 'delivered',
   CANCELLED = 'cancelled',
+  FAILED = 'failed',
 }
 
 export enum PaymentStatus {
@@ -46,6 +51,32 @@ export class Order {
   })
   @Column({ type: 'char', length: 36 })
   userId: string;
+
+  @ApiPropertyOptional({
+    example: '550e8400-e29b-41d4-a716-446655440009',
+    description: 'شناسه کوریری تخصیص‌یافته',
+  })
+  @Column({ type: 'char', length: 36, nullable: true })
+  courierId: string | null;
+
+  @ManyToOne(() => User, {
+    nullable: true,
+    createForeignKeyConstraints: false,
+  })
+  @JoinColumn({ name: 'userId' })
+  user?: User;
+
+  @ApiPropertyOptional({ description: 'نام خریدار (اسنپ‌شات)' })
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  customerName: string | null;
+
+  @ApiPropertyOptional({ description: 'شماره تماس خریدار (اسنپ‌شات)' })
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  customerPhone: string | null;
+
+  @ApiPropertyOptional({ description: 'آدرس خریدار (اسنپ‌شات)' })
+  @Column({ type: 'text', nullable: true })
+  customerAddress: string | null;
 
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440002',
@@ -84,6 +115,20 @@ export class Order {
   })
   @Column({ type: 'text', nullable: true })
   receiptImageUrl: string | null;
+
+  @ApiPropertyOptional({
+    example: 'فیش نامعتبر است',
+    description: 'دلیل رد فیش پرداخت',
+  })
+  @Column({ type: 'text', nullable: true })
+  rejectionReason: string | null;
+
+  @ApiPropertyOptional({
+    example: '2024-01-02T00:00:00Z',
+    description: 'مهلت آخر برای بارگذاری فیش دوباره',
+  })
+  @Column({ type: 'timestamp', nullable: true })
+  receiptDeadline: Date | null;
 
   @ApiProperty({
     example: 'pending',
@@ -128,4 +173,11 @@ export class Order {
 
   @OneToMany(() => OrderItem, (item) => item.order)
   items: OrderItem[];
+
+  @ApiPropertyOptional({
+    type: () => ReceiptHistory,
+    description: 'تاریخچه بارگذاری و بررسی فیش پرداخت',
+  })
+  @OneToMany(() => ReceiptHistory, (history) => history.order)
+  receiptHistory: ReceiptHistory[];
 }

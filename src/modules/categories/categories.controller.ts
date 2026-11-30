@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -8,7 +9,11 @@ import {
   Body,
   Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import {
   ApiTags,
   ApiOperation,
@@ -16,6 +21,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiParam,
+  ApiConsumes,
 } from '@nestjs/swagger';
 import { CategoriesService } from './categories.service';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
@@ -30,12 +36,17 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { UserRole } from '../users/users.entity';
 import { PERMISSIONS } from '../auth/constants';
+import { processAndSaveImage, MAX_FILE_SIZE } from '../../common/utils/secure-upload.util';
+import { StorageService } from '../storage/storage.service';
 
 @ApiTags('دسته‌بندی‌ها')
 @ApiBearerAuth('access-token')
 @Controller('categories')
 export class CategoriesController {
-  constructor(private readonly categoriesService: CategoriesService) {}
+  constructor(
+    private readonly categoriesService: CategoriesService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'ایجاد دسته‌بندی جدید (فقط ادمین)' })
@@ -109,5 +120,46 @@ export class CategoriesController {
   @Permissions(PERMISSIONS.CATEGORIES_DELETE)
   async remove(@Param('id') id: string): Promise<void> {
     return this.categoriesService.remove(id);
+  }
+
+  @Post('upload-image')
+  @ApiOperation({ summary: 'آپلود تصویر دسته‌بندی (فقط ادمین)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, description: 'تصویر آپلود شد', schema: { type: 'object', properties: { imageUrl: { type: 'string' } } } })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.CATEGORIES_CREATE)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_FILE_SIZE },
+      fileFilter: (_request, file, callback) => {
+        if (!file.mimetype.startsWith('image/')) {
+          callback(new BadRequestException('فقط فایل تصویری مجاز است'), false);
+          return;
+        }
+        callback(null, true);
+      },
+    }),
+  )
+  async uploadImage(
+    @UploadedFile() file?: Express.Multer.File,
+  ): Promise<{ imageUrl: string }> {
+    if (!file) {
+      throw new BadRequestException('فایل تصویر را انتخاب کنید');
+    }
+    const filename = await processAndSaveImage(file, 'categories', this.storage, {
+      width: 1920,
+      height: 1920,
+    });
+    return { imageUrl: `/files/categories/${filename}` };
   }
 }

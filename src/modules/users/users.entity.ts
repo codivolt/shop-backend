@@ -19,6 +19,17 @@ export enum UserRole {
   COURIER = 'courier',
 }
 
+const REFERRAL_CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const REFERRAL_CODE_LENGTH = 8;
+
+function generateReferralCode(): string {
+  let code = '';
+  for (let i = 0; i < REFERRAL_CODE_LENGTH; i++) {
+    code += REFERRAL_CODE_CHARS.charAt(Math.floor(Math.random() * REFERRAL_CODE_CHARS.length));
+  }
+  return code;
+}
+
 @Entity('users')
 export class User {
   @ApiProperty({
@@ -45,8 +56,16 @@ export class User {
   lastName: string;
 
   @ApiPropertyOptional({ example: '09123456789', description: 'شماره تماس' })
-  @Column({ type: 'varchar', length: 30, nullable: true })
+  @Column({ type: 'varchar', length: 30, nullable: true, unique: true })
   phone: string;
+
+  @ApiPropertyOptional({
+    example: '2024-01-01T00:00:00Z',
+    description: 'زمان تأیید شماره تماس',
+    nullable: true,
+  })
+  @Column({ type: 'datetime', nullable: true })
+  phoneVerifiedAt: Date | null;
 
   @ApiPropertyOptional({ example: '0012345679', description: 'کد ملی' })
   @Column({ type: 'varchar', length: 10, nullable: true, unique: true })
@@ -83,6 +102,25 @@ export class User {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  @ApiPropertyOptional({ description: 'نسخه توکن برای انقضای توکن‌های قبلی' })
+  @Column({ type: 'int', default: 0 })
+  tokenVersion: number;
+
+  @ApiPropertyOptional({ description: 'توکن تازه‌سازی (هش شده)' })
+  @Column({ type: 'varchar', length: 255, nullable: true, select: false })
+  refreshTokenHash: string | null;
+
+  @ApiPropertyOptional({ example: 'REF12345', description: 'کد رفرال کاربر' })
+  @Column({ type: 'varchar', length: 20, unique: true, nullable: true })
+  referralCode: string | null;
+
+  @ApiPropertyOptional({ description: 'کاربر معرف (کد رفرال)' })
+  @Column({ type: 'char', length: 36, nullable: true })
+  referredBy: string | null;
+
+  @ApiPropertyOptional({ description: 'کاربرانی که با کد رفرال این کاربر ثبت‌نام کرده‌اند' })
+  referredUsers: User[];
+
   @ApiProperty({ example: '2024-01-01T00:00:00Z', description: 'تاریخ ایجاد' })
   @CreateDateColumn()
   createdAt: Date;
@@ -97,6 +135,13 @@ export class User {
   @ApiProperty({ description: 'مجازهای اختصاص یافته' })
   @OneToMany(() => UserPermission, (up) => up.user)
   permissions: UserPermission[];
+
+  @BeforeInsert()
+  async generateReferralCodeIfNeeded() {
+    if (!this.referralCode) {
+      this.referralCode = generateReferralCode();
+    }
+  }
 
   @BeforeInsert()
   @BeforeUpdate()

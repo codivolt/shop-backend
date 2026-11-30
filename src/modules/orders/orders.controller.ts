@@ -14,10 +14,6 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { randomUUID } from 'crypto';
-import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import { mkdirSync } from 'fs';
 import {
   ApiTags,
   ApiOperation,
@@ -42,19 +38,27 @@ import {
   UpdateOrderStatusDto,
   UpdatePaymentStatusDto,
   CourierDeliverDto,
+  AssignCourierDto,
 } from './dto/order.dto';
 import { Order } from './order.entity';
+import { ReceiptHistory } from './receipt-history.entity';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import { ApiPaginatedResponse } from '../../common/decorators/api-paginated-response.decorator';
-
-const RECEIPT_DIR = join(process.cwd(), 'uploads', 'receipts');
-mkdirSync(RECEIPT_DIR, { recursive: true });
+import {
+  validateImageFile,
+  processAndSaveImage,
+  MAX_FILE_SIZE,
+} from '../../common/utils/secure-upload.util';
+import { StorageService } from '../storage/storage.service';
 
 @ApiTags('سفارش‌ها')
 @ApiBearerAuth('access-token')
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'ایجاد سفارش جدید' })
@@ -84,11 +88,7 @@ export class OrdersController {
   @ApiPaginatedResponse(Order)
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
-  @Permissions(
-    PERMISSIONS.ORDERS_VIEW,
-    PERMISSIONS.ORDERS_UPDATE,
-    PERMISSIONS.ORDERS_DELETE,
-  )
+  @Permissions(PERMISSIONS.ORDERS_VIEW)
   async findAllAdmin(
     @Query() query: OrderQueryDto,
   ): Promise<PaginatedResponse<Order>> {
@@ -104,10 +104,11 @@ export class OrdersController {
     @CurrentUser() user: User,
     @Param('id') id: string,
   ): Promise<Order> {
-    const order =
-      user.role === UserRole.ADMIN
-        ? await this.ordersService.findById(id)
-        : await this.ordersService.findByIdAndUser(id, user.id);
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    const order = isAdmin
+      ? await this.ordersService.findById(id)
+      : await this.ordersService.findByIdAndUser(id, user.id);
 
     if (!order) {
       throw new NotFoundException('سفارش یافت نشد');
@@ -165,25 +166,7 @@ export class OrdersController {
   @ApiResponse({ status: 200, description: 'فیش بارگذاری شد', type: Order })
   @UseGuards(JwtAuthGuard)
   @UseInterceptors(
-    FileInterceptor('file', {
-      storage: diskStorage({
-        destination: RECEIPT_DIR,
-        filename: (_request, file, callback) => {
-          callback(
-            null,
-            `${randomUUID()}${extname(file.originalname).toLowerCase()}`,
-          );
-        },
-      }),
-      limits: { fileSize: 5 * 1024 * 1024 },
-      fileFilter: (_request, file, callback) => {
-        if (!file.mimetype.startsWith('image/')) {
-          callback(new BadRequestException('فقط فایل تصویری مجاز است'), false);
-          return;
-        }
-        callback(null, true);
-      },
-    }),
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }),
   )
   async uploadReceipt(
     @CurrentUser() user: User,
@@ -194,6 +177,13 @@ export class OrdersController {
       throw new BadRequestException('فایل فیش را انتخاب کنید');
     }
 
+    validateImageFile(file);
+
+    const filename = await processAndSaveImage(file, 'receipts', this.storage, {
+      width: 1920,
+      height: 1920,
+    });
+
     const order =
       user.role === UserRole.ADMIN
         ? await this.ordersService.findById(id)
@@ -203,10 +193,7 @@ export class OrdersController {
       throw new NotFoundException('سفارش یافت نشد');
     }
 
-    return this.ordersService.updateReceipt(
-      id,
-      `/uploads/receipts/${file.filename}`,
-    );
+    return this.ordersService.updateReceipt(id, `/files/receipts/${filename}`);
   }
 
   @Delete(':id')
@@ -219,6 +206,18 @@ export class OrdersController {
   async remove(@Param('id') id: string): Promise<{ message: string }> {
     await this.ordersService.remove(id);
     return { message: 'سفارش با موفقیت حذف شد' };
+  }
+
+  @Put(':id/assign-courier')
+  @ApiOperation({ summary: 'تخصیص کوریری به سفارش (فقط ادمین)' })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.ORDERS_UPDATE)
+  async assignCourier(
+    @Param('id') id: string,
+    @Body() dto: AssignCourierDto,
+  ): Promise<Order> {
+    return this.ordersService.assignCourier(id, dto);
   }
 
   @Put('courier/deliver')
@@ -238,7 +237,53 @@ export class OrdersController {
   @Roles(UserRole.COURIER)
   async courierDeliver(
     @Body() courierDeliverDto: CourierDeliverDto,
+    @CurrentUser() user: User,
   ): Promise<Order> {
-    return this.ordersService.markAsDeliveredByCourier(courierDeliverDto);
+    return this.ordersService.markAsDeliveredByCourier(
+      courierDeliverDto,
+      user.id,
+    );
+  }
+
+  @Post('admin/expire-receipt-orders')
+  @ApiOperation({
+    summary: 'منقضی کردن سفارش‌های منقضی‌شده فیش (فقط ادمین)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'لیست سفارش‌های منقضی شده',
+    type: [Order],
+  })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.ORDERS_UPDATE)
+  async expireReceiptOrders(): Promise<Order[]> {
+    return this.ordersService.expireOverdueReceiptOrders();
+  }
+
+  @Get(':id/receipt-history')
+  @ApiOperation({ summary: 'تاریخچه فیش‌های یک سفارش' })
+  @ApiParam({ name: 'id', description: 'شناسه سفارش' })
+  @ApiResponse({
+    status: 200,
+    description: 'تاریخچه فیش‌ها',
+    type: [ReceiptHistory],
+  })
+  @UseGuards(JwtAuthGuard)
+  async getReceiptHistory(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+  ): Promise<ReceiptHistory[]> {
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    const order = isAdmin
+      ? await this.ordersService.findById(id)
+      : await this.ordersService.findByIdAndUser(id, user.id);
+
+    if (!order) {
+      throw new NotFoundException('سفارش یافت نشد');
+    }
+
+    return this.ordersService.getReceiptHistory(id);
   }
 }

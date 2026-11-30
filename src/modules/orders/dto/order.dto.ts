@@ -8,7 +8,6 @@ import {
   ValidateNested,
   IsOptional,
   IsEnum,
-  IsNumber,
   IsInt,
   Min,
 } from 'class-validator';
@@ -24,32 +23,22 @@ export class CourierDeliverDto {
   orderCode: string;
 }
 
-export class CreateOrderItemDto {
-  @ApiPropertyOptional({
-    example: '550e8400-e29b-41d4-a716-446655440003',
-    description: 'شناسه محصول (برای محاسبهٔ قیمت از پایگاه داده)',
+export class AssignCourierDto {
+  @ApiProperty({
+    example: '550e8400-e29b-41d4-a716-446655440009',
+    description: 'شناسه کوریری',
   })
   @IsUUID()
-  @IsOptional()
-  productId?: string;
+  courierId: string;
+}
 
-  @ApiPropertyOptional({
-    example: 'گوشی موبایل',
-    description: 'نام محصول (در صورت نداشتن شناسه محصول)',
+export class CreateOrderItemDto {
+  @ApiProperty({
+    example: '550e8400-e29b-41d4-a716-446655440003',
+    description: 'شناسه محصول',
   })
-  @IsString()
-  @IsOptional()
-  productNameSnapshot?: string;
-
-  @ApiPropertyOptional({
-    example: 1500000,
-    description: 'قیمت یک واحد (فقط برای اقلام بدون شناسه محصول)',
-  })
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  @IsOptional()
-  unitPrice?: number;
+  @IsUUID()
+  productId: string;
 
   @ApiProperty({ example: 2, description: 'تعداد' })
   @Type(() => Number)
@@ -118,6 +107,14 @@ export class UpdatePaymentStatusDto {
   })
   @IsEnum(PaymentStatus)
   paymentStatus: PaymentStatus;
+
+  @ApiPropertyOptional({
+    example: 'فیش نامعتبر است',
+    description: 'دلیل رد فیش پرداخت',
+  })
+  @IsString()
+  @IsOptional()
+  rejectionReason?: string | null;
 }
 
 export class OrderQueryDto extends PaginationDto {
