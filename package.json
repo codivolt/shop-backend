@@ -21,7 +21,9 @@
     "test:e2e": "npx jest -c jest.config.js --selectProjects e2e",
     "test:all": "npx jest -c jest.config.js",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "seed": "ts-node -r tsconfig-paths/register src/seed/seed.main.ts"
+    "seed": "ts-node -r tsconfig-paths/register src/seed/seed.main.ts",
+    "seed:demo": "ts-node -r tsconfig-paths/register src/seed/demo.main.ts",
+    "seed:bulk": "ts-node -r tsconfig-paths/register src/seed/bulk.main.ts"
   },
   "dependencies": {
     "@nestjs/cache-manager": "^12.0.5",
