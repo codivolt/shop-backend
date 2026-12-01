@@ -12,7 +12,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { VerificationCode } from './verification-code.entity';
 import { RefreshToken } from './refresh-token.entity';
 import { SmsService, MockSmsService } from './sms.service';
-import { KavenegarSmsService } from './kavenegar.sms.service';
+import { FarapayamakSmsService } from './farapayamak.sms.service';
 import { jwtConfig } from '../../config/jwt.config';
 
 @Module({
@@ -34,8 +34,8 @@ import { jwtConfig } from '../../config/jwt.config';
     {
       provide: SmsService,
       useFactory: (config: ConfigService) =>
-        config.get<string>('SMS_PROVIDER') === 'kavenegar'
-          ? new KavenegarSmsService(config)
+        config.get<string>('SMS_PROVIDER') === 'farapayamak'
+          ? new FarapayamakSmsService(config)
           : new MockSmsService(),
       inject: [ConfigService],
     },
