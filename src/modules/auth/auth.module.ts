@@ -33,10 +33,24 @@ import { jwtConfig } from '../../config/jwt.config';
     JwtStrategy,
     {
       provide: SmsService,
-      useFactory: (config: ConfigService) =>
-        config.get<string>('SMS_PROVIDER') === 'farapayamak'
-          ? new FarapayamakSmsService(config)
-          : new MockSmsService(),
+      useFactory: (config: ConfigService) => {
+        const provider = config.get<string>('SMS_PROVIDER')?.trim().toLowerCase();
+        const hasFaraPayamakCredentials = Boolean(
+          config.get<string>('FARAPAYAMAK_USERNAME')?.trim() &&
+            config.get<string>('FARAPAYAMAK_PASSWORD')?.trim(),
+        );
+
+        // `farapayamak` always wins; when no provider is chosen explicitly,
+        // configured credentials are enough to use the real SMS gateway.
+        if (
+          provider === 'farapayamak' ||
+          (!provider && hasFaraPayamakCredentials)
+        ) {
+          return new FarapayamakSmsService(config);
+        }
+
+        return new MockSmsService();
+      },
       inject: [ConfigService],
     },
   ],

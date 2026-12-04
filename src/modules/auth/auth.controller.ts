@@ -14,6 +14,7 @@ import { LocalAuthGuard } from './guards/local-auth.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { User } from '../users/users.entity';
+import { toPublicUser, type PublicUser } from '../users/user.mapper';
 import { SendCodeDto, VerifyCodeDto } from './dto/phone-auth.dto';
 import { REFRESH_COOKIE, parseCookies, setRefreshCookie, clearRefreshCookie } from './cookie.util';
 
@@ -147,7 +148,7 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'مشخصات کاربر' })
   @ApiBearerAuth('access-token')
   @UseGuards(JwtAuthGuard)
-  me(@CurrentUser() user: User): User {
-    return user;
+  me(@CurrentUser() user: User): PublicUser {
+    return toPublicUser(user);
   }
 }

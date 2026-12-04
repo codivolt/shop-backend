@@ -20,6 +20,19 @@ async function bootstrap() {
   );
   app.useGlobalFilters(new DatabaseExceptionFilter());
 
+  // Behind nginx every request would otherwise appear to come from the proxy
+  // IP, which breaks per-client rate limiting and audit logging. Set
+  // TRUST_PROXY=false when the API is exposed directly.
+  const trustProxyEnv = process.env.TRUST_PROXY;
+  if (trustProxyEnv !== 'false') {
+    app.set(
+      'trust proxy',
+      trustProxyEnv === undefined || trustProxyEnv === 'true'
+        ? 1
+        : Number(trustProxyEnv) || trustProxyEnv,
+    );
+  }
+
   const corsOrigins = process.env.CORS_ORIGINS?.split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -60,8 +73,14 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
 
-  const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port);
+  // `PORT` can be present but empty or invalid (dotenv never overrides an
+  // existing variable), which used to make `listen` bind a random port.
+  const configuredPort = Number(process.env.PORT);
+  const port =
+    Number.isInteger(configuredPort) && configuredPort > 0
+      ? configuredPort
+      : 3000;
+  await app.listen(port, "0.0.0.0");
 
   Logger.log(`API در حال اجرا روی http://localhost:${port}`, 'Bootstrap');
   if (process.env.NODE_ENV !== 'production') {

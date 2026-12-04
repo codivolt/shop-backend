@@ -1,5 +1,8 @@
 import {
+  BadRequestException,
   Injectable,
+  Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
   ConflictException,
   HttpException,
@@ -17,6 +20,7 @@ import { VerificationCode } from './verification-code.entity';
 import { RefreshToken } from './refresh-token.entity';
 import { SmsService } from './sms.service';
 import { SendCodeDto, VerifyCodeDto } from './dto/phone-auth.dto';
+import { normalizePhone } from '../../common/utils/phone.util';
 
 const CODE_TTL_MINUTES = 5;
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -25,6 +29,8 @@ const ACCESS_TOKEN_TTL = '15m';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
@@ -87,8 +93,13 @@ export class AuthService {
   }
 
   async sendCode(sendCodeDto: SendCodeDto): Promise<{ message: string }> {
+    const phone = normalizePhone(sendCodeDto.phone);
+    if (!/^09\d{9}$/.test(phone)) {
+      throw new BadRequestException('شماره تلفن نامعتبر است');
+    }
+
     const existing = await this.verificationCodesRepository.findOne({
-      where: { phone: sendCodeDto.phone },
+      where: { phone },
     });
 
     if (existing) {
@@ -105,7 +116,7 @@ export class AuthService {
 
     const code = crypto.randomInt(100000, 1000000).toString();
     const verificationCode = this.verificationCodesRepository.create({
-      phone: sendCodeDto.phone,
+      phone,
     });
     await verificationCode.setCode(code);
     verificationCode.expiresAt = new Date(
@@ -113,14 +124,32 @@ export class AuthService {
     );
     await this.verificationCodesRepository.save(verificationCode);
 
-    await this.smsService.sendCode(sendCodeDto.phone, code);
+    try {
+      await this.smsService.sendCode(phone, code);
+    } catch (error) {
+      // The code was never delivered, so drop it to allow an immediate retry.
+      await this.verificationCodesRepository
+        .remove(verificationCode)
+        .catch(() => undefined);
+      this.logger.error(
+        `ارسال کد تایید به ${phone} ناموفق بود: ${(error as Error).message}`,
+      );
+
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      throw new ServiceUnavailableException(
+        'ارسال پیامک با خطا مواجه شد؛ لطفاً دوباره تلاش کنید',
+      );
+    }
 
     return { message: 'کد تایید ارسال شد' };
   }
 
   async verifyCode(verifyCodeDto: VerifyCodeDto): Promise<AuthResponse> {
+    const phone = normalizePhone(verifyCodeDto.phone);
     const verificationCode = await this.verificationCodesRepository.findOne({
-      where: { phone: verifyCodeDto.phone },
+      where: { phone },
     });
 
     if (!verificationCode) {
@@ -146,9 +175,9 @@ export class AuthService {
 
     await this.verificationCodesRepository.remove(verificationCode);
 
-    let user = await this.usersService.findByPhone(verifyCodeDto.phone);
+    let user = await this.usersService.findByPhone(phone);
     if (!user) {
-      user = await this.usersService.createByPhone(verifyCodeDto.phone);
+      user = await this.usersService.createByPhone(phone);
     } else {
       if (!user.isActive) {
         throw new UnauthorizedException('حساب کاربری غیرفعال است');
