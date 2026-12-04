@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsEnum,
   IsInt,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { OrderStatus, PaymentStatus } from '../order.entity';
@@ -70,6 +71,15 @@ export class CreateOrderDto {
   @IsString()
   @IsOptional()
   paymentMethod?: string;
+
+  @ApiPropertyOptional({
+    example: 'SAVE20',
+    description: 'کد تخفیف (اعتبارسنجی و اعمال در سرور)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(50)
+  discountCode?: string;
 
   @ApiProperty({
     example: [

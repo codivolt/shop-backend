@@ -19,7 +19,7 @@ import { OrdersModule } from '../orders/orders.module';
       isGlobal: false,
       useFactory: async () => ({
         store: (await import('cache-manager-redis-store')).default,
-        url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+        url: process.env.REDIS_URL || 'redis://localhost:6379',
         ttl: 60 * 1000,
         max: 1000,
       }),

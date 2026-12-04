@@ -63,6 +63,7 @@ export class FilesController {
     @Param('filename') filename: string,
     @Res() res: Response,
   ): Promise<void> {
+    this.assertSafeFilename(filename);
     await this.serve('products', filename, res, 'inline', true);
   }
 
@@ -72,6 +73,7 @@ export class FilesController {
     @Param('filename') filename: string,
     @Res() res: Response,
   ): Promise<void> {
+    this.assertSafeFilename(filename);
     await this.serve('categories', filename, res, 'inline', true);
   }
 
@@ -81,6 +83,7 @@ export class FilesController {
     @Param('filename') filename: string,
     @Res() res: Response,
   ): Promise<void> {
+    this.assertSafeFilename(filename);
     await this.serve('articles', filename, res, 'inline', true);
   }
 

@@ -3,7 +3,12 @@ import { UsersService } from './users.service';
 describe('UsersService', () => {
   const usersRepository: any = { findOne: jest.fn() };
   const referralTierRepository: any = {};
-  const service = new UsersService(usersRepository, referralTierRepository);
+  const refreshTokensRepository: any = {};
+  const service = new UsersService(
+    usersRepository,
+    referralTierRepository,
+    refreshTokensRepository,
+  );
 
   beforeEach(() => jest.clearAllMocks());
 

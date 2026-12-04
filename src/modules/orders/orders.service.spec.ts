@@ -6,14 +6,14 @@ describe('OrdersService', () => {
   const orderItemsRepository: any = {};
   const receiptHistoryRepository: any = {};
   const notificationsService: any = {};
-  const deliveryService: any = {};
+  const discountService: any = {};
   const service = new OrdersService(
     dataSource,
     ordersRepository,
     orderItemsRepository,
     receiptHistoryRepository,
     notificationsService,
-    deliveryService,
+    discountService,
   );
 
   it('exposes the main order methods', () => {

@@ -21,6 +21,10 @@ import {
   buildPaginatedResponse,
   resolvePagination,
 } from '../../common/utils/pagination.util';
+import {
+  normalizePhone,
+  phoneLookupVariants,
+} from '../../common/utils/phone.util';
 
 @Injectable()
 export class UsersService {
@@ -53,6 +57,9 @@ export class UsersService {
 
     const user = this.usersRepository.create({
       ...createUserDto,
+      phone: createUserDto.phone
+        ? normalizePhone(createUserDto.phone)
+        : createUserDto.phone,
       role: createUserDto.role ?? UserRole.CUSTOMER,
       passwordSetAt: new Date(),
     });
@@ -73,19 +80,27 @@ export class UsersService {
   }
 
   async findByPhone(phone: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { phone } });
+    const variants = phoneLookupVariants(phone);
+    if (variants.length === 0) {
+      return null;
+    }
+
+    return this.usersRepository.findOne({
+      where: variants.map((variant) => ({ phone: variant })),
+    });
   }
 
   async createByPhone(phone: string): Promise<User> {
-    const existing = await this.findByPhone(phone);
+    const normalizedPhone = normalizePhone(phone);
+    const existing = await this.findByPhone(normalizedPhone);
     if (existing) {
       return existing;
     }
 
     const user = this.usersRepository.create({
-      email: `${phone}@phone.local`,
+      email: `${normalizedPhone}@phone.local`,
       password: '',
-      phone,
+      phone: normalizedPhone,
       role: UserRole.CUSTOMER,
       isActive: true,
       phoneVerifiedAt: new Date(),
@@ -95,10 +110,15 @@ export class UsersService {
   }
 
   async findByPhoneWithPassword(phone: string): Promise<User | null> {
+    const variants = phoneLookupVariants(phone);
+    if (variants.length === 0) {
+      return null;
+    }
+
     return this.usersRepository
       .createQueryBuilder('user')
       .addSelect('user.password')
-      .where('user.phone = :phone', { phone })
+      .where('user.phone IN (:...phones)', { phones: variants })
       .getOne();
   }
 
@@ -179,24 +199,50 @@ export class UsersService {
       );
     }
 
+    // An admin must not be able to demote, deactivate or otherwise modify a
+    // super admin account (privilege escalation guard).
     if (
       user.role === UserRole.SUPER_ADMIN &&
-      data.isActive === false &&
-      currentUserRole !== UserRole.SUPER_ADMIN
+      currentUserRole !== UserRole.SUPER_ADMIN &&
+      (data.role !== undefined || data.isActive === false)
     ) {
       throw new BadRequestException(
-        'فقط مدیر فوق العاده می‌تواند حساب مدیر فوق العاده را غیرفعال کند',
+        'فقط مدیر فوق العاده می‌تواند حساب مدیر فوق العاده را تغییر دهد',
       );
     }
 
+    if (data.phone) {
+      data.phone = normalizePhone(data.phone);
+    }
+
+    const passwordChanged = Boolean(data.password);
+    const deactivated = data.isActive === false && user.isActive;
+
+    if (passwordChanged) {
+      user.passwordSetAt = new Date();
+    }
+
     this.usersRepository.merge(user, data);
-    return this.stripPassword(await this.usersRepository.save(user));
+    const saved = this.stripPassword(await this.usersRepository.save(user));
+
+    // An admin password reset or account deactivation must invalidate every
+    // existing session of that user.
+    if (passwordChanged || deactivated) {
+      await this.incrementTokenVersion(id);
+      await this.refreshTokensRepository.delete({ userId: id });
+    }
+
+    return saved;
   }
 
   async updateProfile(id: string, data: UpdateProfileDto): Promise<User> {
     const user = await this.findById(id);
     if (!user) {
       throw new NotFoundException('کاربر یافت نشد');
+    }
+
+    if (data.phone) {
+      data.phone = normalizePhone(data.phone);
     }
 
     if (data.phone && data.phone !== user.phone) {
@@ -290,11 +336,23 @@ export class UsersService {
     await this.usersRepository.increment({ id }, 'tokenVersion', 1);
   }
 
-  async remove(id: string): Promise<void> {
-    const result = await this.usersRepository.delete(id);
-    if (result.affected === 0) {
+  async remove(id: string, currentUserRole: UserRole): Promise<void> {
+    const user = await this.usersRepository.findOne({ where: { id } });
+    if (!user) {
       throw new NotFoundException('کاربر یافت نشد');
     }
+
+    if (
+      user.role === UserRole.SUPER_ADMIN &&
+      currentUserRole !== UserRole.SUPER_ADMIN
+    ) {
+      throw new BadRequestException(
+        'فقط مدیر فوق العاده می‌تواند حساب مدیر فوق العاده را حذف کند',
+      );
+    }
+
+    await this.refreshTokensRepository.delete({ userId: id });
+    await this.usersRepository.delete(id);
   }
 
   async applyReferralCode(userId: string, referralCode: string): Promise<void> {

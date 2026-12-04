@@ -4,14 +4,39 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Like, Repository } from 'typeorm';
+import {
+  EntityManager,
+  FindOptionsWhere,
+  Like,
+  Repository,
+} from 'typeorm';
 import { DiscountCode, DiscountStatus, DiscountType } from './discount-code.entity';
-import { CreateDiscountCodeDto, UpdateDiscountCodeDto, ValidateDiscountCodeDto, DiscountCodeQueryDto } from './dto/discount-code.dto';
+import {
+  CreateDiscountCodeDto,
+  UpdateDiscountCodeDto,
+  ValidateDiscountCodeDto,
+  DiscountCodeQueryDto,
+} from './dto/discount-code.dto';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import {
   buildPaginatedResponse,
   resolvePagination,
 } from '../../common/utils/pagination.util';
+
+export interface DiscountValidationResult {
+  valid: boolean;
+  discount?: DiscountCode;
+  discountAmount: number;
+  message?: string;
+}
+
+export interface DiscountStats {
+  total: number;
+  active: number;
+  inactive: number;
+  expired: number;
+  usedUp: number;
+}
 
 @Injectable()
 export class DiscountService {
@@ -21,7 +46,9 @@ export class DiscountService {
   ) {}
 
   async create(dto: CreateDiscountCodeDto): Promise<DiscountCode> {
-    const existing = await this.discountRepository.findOne({ where: { code: dto.code.toUpperCase() } });
+    const existing = await this.discountRepository.findOne({
+      where: { code: dto.code.toUpperCase() },
+    });
     if (existing) {
       throw new BadRequestException('این کد تخفیف قبلاً وجود دارد');
     }
@@ -29,26 +56,34 @@ export class DiscountService {
     const discount = this.discountRepository.create({
       ...dto,
       code: dto.code.toUpperCase(),
-      status: dto.isActive !== false ? DiscountStatus.ACTIVE : DiscountStatus.INACTIVE,
+      status:
+        dto.isActive !== false
+          ? DiscountStatus.ACTIVE
+          : DiscountStatus.INACTIVE,
     });
 
     return this.discountRepository.save(discount);
   }
 
-  async findAll(query: DiscountCodeQueryDto): Promise<PaginatedResponse<DiscountCode>> {
+  async findAll(
+    query: DiscountCodeQueryDto,
+  ): Promise<PaginatedResponse<DiscountCode>> {
     const pagination = resolvePagination(query);
     const search = query.search?.trim();
 
-    const where: FindOptionsWhere<DiscountCode>[] | FindOptionsWhere<DiscountCode> = search
-      ? [
-          { code: Like(`%${search.toUpperCase()}%`) },
-          { description: Like(`%${search}%`) },
-        ]
-      : {};
+    const where: FindOptionsWhere<DiscountCode>[] | FindOptionsWhere<DiscountCode> =
+      search
+        ? [
+            { code: Like(`%${search.toUpperCase()}%`) },
+            { description: Like(`%${search}%`) },
+          ]
+        : {};
 
     if (query.status) {
       if (Array.isArray(where)) {
-        where.forEach(w => { w.status = query.status; });
+        where.forEach((item) => {
+          item.status = query.status;
+        });
       } else {
         where.status = query.status;
       }
@@ -73,7 +108,9 @@ export class DiscountService {
   }
 
   async findByCode(code: string): Promise<DiscountCode | null> {
-    return this.discountRepository.findOne({ where: { code: code.toUpperCase() } });
+    return this.discountRepository.findOne({
+      where: { code: code.toUpperCase() },
+    });
   }
 
   async update(id: string, dto: UpdateDiscountCodeDto): Promise<DiscountCode> {
@@ -88,33 +125,75 @@ export class DiscountService {
     await this.discountRepository.remove(discount);
   }
 
-  async validate(dto: ValidateDiscountCodeDto): Promise<{ valid: boolean; discount?: DiscountCode; discountAmount: number; message?: string }> {
-    const discount = await this.findByCode(dto.code);
+  async getStats(): Promise<DiscountStats> {
+    const [total, active, inactive, expired, usedUp] = await Promise.all([
+      this.discountRepository.count(),
+      this.discountRepository.count({
+        where: { status: DiscountStatus.ACTIVE },
+      }),
+      this.discountRepository.count({
+        where: { status: DiscountStatus.INACTIVE },
+      }),
+      this.discountRepository.count({
+        where: { status: DiscountStatus.EXPIRED },
+      }),
+      this.discountRepository.count({
+        where: { status: DiscountStatus.USED_UP },
+      }),
+    ]);
+
+    return { total, active, inactive, expired, usedUp };
+  }
+
+  /**
+   * Validates a discount code inside an optional transaction manager so order
+   * creation can price, discount and increment usage atomically.
+   */
+  async validate(
+    dto: ValidateDiscountCodeDto,
+    manager: EntityManager = this.discountRepository.manager,
+  ): Promise<DiscountValidationResult> {
+    const repository = manager.getRepository(DiscountCode);
+    const discount = await repository.findOne({
+      where: { code: dto.code.toUpperCase() },
+    });
 
     if (!discount) {
-      return { valid: false, discountAmount: 0, message: 'کد تخفیف معتبر نیست' };
+      return {
+        valid: false,
+        discountAmount: 0,
+        message: 'کد تخفیف معتبر نیست',
+      };
     }
 
-    // Check status
     if (discount.status !== DiscountStatus.ACTIVE || !discount.isActive) {
-      return { valid: false, discountAmount: 0, message: 'کد تخفیف غیرفعال است' };
+      return {
+        valid: false,
+        discountAmount: 0,
+        message: 'کد تخفیف غیرفعال است',
+      };
     }
 
-    // Check expiration
     if (discount.expiresAt && new Date(discount.expiresAt) < new Date()) {
       discount.status = DiscountStatus.EXPIRED;
-      await this.discountRepository.save(discount);
-      return { valid: false, discountAmount: 0, message: 'کد تخفیف منقضی شده است' };
+      await repository.save(discount);
+      return {
+        valid: false,
+        discountAmount: 0,
+        message: 'کد تخفیف منقضی شده است',
+      };
     }
 
-    // Check usage limit
     if (discount.usageLimit && discount.usedCount >= discount.usageLimit) {
       discount.status = DiscountStatus.USED_UP;
-      await this.discountRepository.save(discount);
-      return { valid: false, discountAmount: 0, message: 'محدودیت استفاده از کد تخفیف تمام شده است' };
+      await repository.save(discount);
+      return {
+        valid: false,
+        discountAmount: 0,
+        message: 'محدودیت استفاده از کد تخفیف تمام شده است',
+      };
     }
 
-    // Check minimum order amount
     if (discount.minOrderAmount && dto.orderAmount < discount.minOrderAmount) {
       return {
         valid: false,
@@ -123,18 +202,19 @@ export class DiscountService {
       };
     }
 
-    // Calculate discount amount
     let discountAmount = 0;
     if (discount.type === DiscountType.PERCENT) {
       discountAmount = Math.floor((dto.orderAmount * discount.value) / 100);
-      if (discount.maxDiscountAmount && discountAmount > discount.maxDiscountAmount) {
+      if (
+        discount.maxDiscountAmount &&
+        discountAmount > discount.maxDiscountAmount
+      ) {
         discountAmount = discount.maxDiscountAmount;
       }
     } else {
       discountAmount = discount.value;
     }
 
-    // Discount cannot exceed order amount
     if (discountAmount > dto.orderAmount) {
       discountAmount = dto.orderAmount;
     }
@@ -142,20 +222,17 @@ export class DiscountService {
     return { valid: true, discount, discountAmount };
   }
 
-  async incrementUsage(id: string): Promise<void> {
-    await this.discountRepository.increment({ id }, 'usedCount', 1);
-    
-    // Check if usage limit reached
-    const discount = await this.findById(id);
-    if (discount.usageLimit && discount.usedCount >= discount.usageLimit) {
-      discount.status = DiscountStatus.USED_UP;
-      await this.discountRepository.save(discount);
-    }
-  }
+  async incrementUsage(
+    id: string,
+    manager: EntityManager = this.discountRepository.manager,
+  ): Promise<void> {
+    const repository = manager.getRepository(DiscountCode);
+    await repository.increment({ id }, 'usedCount', 1);
 
-  async checkUserUsage(code: string, userId: string): Promise<number> {
-    // This would require a separate table to track user usage
-    // For now, return 0 (would need DiscountUsage entity)
-    return 0;
+    const discount = await repository.findOne({ where: { id } });
+    if (discount?.usageLimit && discount.usedCount >= discount.usageLimit) {
+      discount.status = DiscountStatus.USED_UP;
+      await repository.save(discount);
+    }
   }
 }

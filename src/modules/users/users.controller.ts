@@ -41,6 +41,7 @@ import { Permissions } from '../auth/decorators/permissions.decorator';
 import { PERMISSIONS } from '../auth/constants';
 import { validateImageFile, processAndSaveImage, MAX_FILE_SIZE } from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
+import { toPublicUser, type PublicUser } from './user.mapper';
 
 @ApiTags('کاربران')
 @ApiBearerAuth('access-token')
@@ -70,8 +71,8 @@ export class UsersController {
   @ApiOperation({ summary: 'مشخصات کاربر فعلی' })
   @ApiResponse({ status: 200, description: 'مشخصات کاربر', type: User })
   @UseGuards(JwtAuthGuard)
-  me(@CurrentUser() user: User): User {
-    return user;
+  me(@CurrentUser() user: User): PublicUser {
+    return toPublicUser(user);
   }
 
   @Put('me')
@@ -81,8 +82,8 @@ export class UsersController {
   async updateMe(
     @CurrentUser() user: User,
     @Body() dto: UpdateProfileDto,
-  ): Promise<User> {
-    return this.usersService.updateProfile(user.id, dto);
+  ): Promise<PublicUser> {
+    return toPublicUser(await this.usersService.updateProfile(user.id, dto));
   }
 
   @Put('me/password')
@@ -134,7 +135,7 @@ export class UsersController {
   async uploadAvatar(
     @CurrentUser() user: User,
     @UploadedFile() file?: Express.Multer.File,
-  ): Promise<User> {
+  ): Promise<PublicUser> {
     if (!file) {
       throw new BadRequestException('فایل تصویر را انتخاب کنید');
     }
@@ -143,9 +144,11 @@ export class UsersController {
 
     const filename = await processAndSaveImage(file, 'avatars', this.storage, { width: 512, height: 512 });
 
-    return this.usersService.updateProfile(user.id, {
-      avatarUrl: `/files/avatars/${filename}`,
-    });
+    return toPublicUser(
+      await this.usersService.updateProfile(user.id, {
+        avatarUrl: `/files/avatars/${filename}`,
+      }),
+    );
   }
 
   @Get()
@@ -164,8 +167,9 @@ export class UsersController {
   @ApiOperation({ summary: 'جزئیات یک کاربر (فقط ادمین)' })
   @ApiParam({ name: 'id', description: 'شناسه کاربر' })
   @ApiResponse({ status: 200, description: 'جزئیات کاربر', type: User })
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.USERS_VIEW)
   async findOne(@Param('id') id: string): Promise<User> {
     const user = await this.usersService.findById(id);
     if (!user) {
@@ -201,8 +205,11 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_DELETE)
-  async remove(@Param('id') id: string): Promise<{ message: string }> {
-    await this.usersService.remove(id);
+  async remove(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: User,
+  ): Promise<{ message: string }> {
+    await this.usersService.remove(id, currentUser.role);
     return { message: 'کاربر با موفقیت حذف شد' };
   }
 

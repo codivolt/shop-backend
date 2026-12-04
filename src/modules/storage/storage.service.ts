@@ -15,8 +15,31 @@ export class StorageService implements OnModuleInit {
   private ready = false;
 
   constructor(private readonly config: ConfigService) {
-    this.bucket = this.config.get<string>('MINIO_BUCKET') ?? 'shop';
-    this.client = new Minio.Client({
+    this.bucket =
+      this.config.get<string>('S3_BUCKET') ||
+      this.config.get<string>('MINIO_BUCKET') ||
+      'shop';
+    this.client = this.createClient();
+  }
+
+  private createClient(): Minio.Client {
+    const s3Endpoint = this.config.get<string>('S3_ENDPOINT');
+
+    if (s3Endpoint) {
+      const url = new URL(
+        s3Endpoint.includes('://') ? s3Endpoint : `https://${s3Endpoint}`,
+      );
+      return new Minio.Client({
+        endPoint: url.hostname,
+        port: url.port ? Number(url.port) : url.protocol === 'http:' ? 80 : 443,
+        useSSL: url.protocol !== 'http:',
+        region: this.config.get<string>('S3_REGION') || undefined,
+        accessKey: this.config.get<string>('S3_ACCESS_KEY_ID') ?? '',
+        secretKey: this.config.get<string>('S3_SECRET_ACCESS_KEY') ?? '',
+      });
+    }
+
+    return new Minio.Client({
       endPoint: this.config.get<string>('MINIO_ENDPOINT') ?? 'localhost',
       port: Number(this.config.get<string>('MINIO_PORT') ?? 9000),
       useSSL: this.config.get<string>('MINIO_USE_SSL') === 'true',
@@ -26,6 +49,13 @@ export class StorageService implements OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
+    // A provisioned S3 bucket already exists and the credentials are scoped to
+    // it, so there is nothing to create here.
+    if (this.config.get<string>('S3_ENDPOINT')) {
+      this.ready = true;
+      return;
+    }
+
     try {
       const exists = await this.client.bucketExists(this.bucket);
       if (!exists) {
@@ -88,7 +118,8 @@ export class StorageService implements OnModuleInit {
       const meta = await this.client.statObject(this.bucket, key);
       return {
         size: meta.size,
-        contentType: meta.metaData?.['content-type'] ?? 'application/octet-stream',
+        contentType:
+          meta.metaData?.['content-type'] ?? 'application/octet-stream',
       };
     } catch {
       return null;

@@ -150,6 +150,23 @@ export class Order {
   })
   paymentStatus: PaymentStatus;
 
+  @ApiPropertyOptional({
+    example: 'SAVE20',
+    description: 'کد تخفیف اعمال‌شده',
+  })
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  discountCode: string | null;
+
+  @ApiProperty({ example: 0, description: 'مبلغ تخفیف اعمال‌شده' })
+  @Column({
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
+    default: 0,
+    transformer: decimalTransformer,
+  })
+  discountAmount: number;
+
   @ApiProperty({ example: 1500000, description: 'مبلغ کل' })
   @Column({
     type: 'decimal',

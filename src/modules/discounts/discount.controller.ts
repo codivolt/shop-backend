@@ -20,7 +20,7 @@ import {
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { DiscountService } from './discount.service';
 import { CreateDiscountCodeDto, UpdateDiscountCodeDto, ValidateDiscountCodeDto, DiscountCodeQueryDto } from './dto/discount-code.dto';
-import { DiscountCode, DiscountStatus } from './discount-code.entity';
+import { DiscountCode } from './discount-code.entity';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import { ApiPaginatedResponse } from '../../common/decorators/api-paginated-response.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -68,22 +68,8 @@ export class DiscountController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_VIEW)
-  async getStats(): Promise<{
-    total: number;
-    active: number;
-    inactive: number;
-    expired: number;
-    usedUp: number;
-  }> {
-    const [total, active, inactive, expired, usedUp] = await Promise.all([
-      this.discountService['discountRepository'].count(),
-      this.discountService['discountRepository'].count({ where: { status: DiscountStatus.ACTIVE } }),
-      this.discountService['discountRepository'].count({ where: { status: DiscountStatus.INACTIVE } }),
-      this.discountService['discountRepository'].count({ where: { status: DiscountStatus.EXPIRED } }),
-      this.discountService['discountRepository'].count({ where: { status: DiscountStatus.USED_UP } }),
-    ]);
-
-    return { total, active, inactive, expired, usedUp };
+  async getStats() {
+    return this.discountService.getStats();
   }
 
   @Post('validate')
@@ -94,7 +80,7 @@ export class DiscountController {
   async validate(
     @CurrentUser() user: User,
     @Body() dto: ValidateDiscountCodeDto,
-  ): Promise<{ valid: boolean; discount?: DiscountCode; discountAmount: number; message?: string }> {
+  ) {
     return this.discountService.validate({
       ...dto,
       userId: user.id,

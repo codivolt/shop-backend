@@ -70,6 +70,8 @@ CREATE TABLE orders (
     order_code VARCHAR(50) NOT NULL UNIQUE,
     status VARCHAR(50) NOT NULL DEFAULT 'pending',
     payment_status VARCHAR(50) NOT NULL DEFAULT 'unpaid',
+    discount_code VARCHAR(50) NULL,
+    discount_amount DECIMAL(12, 2) NOT NULL DEFAULT 0,
     total_amount DECIMAL(12, 2) NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

@@ -6,13 +6,19 @@ import { Order } from './order.entity';
 import { OrderItem } from './order-item.entity';
 import { ReceiptHistory } from './receipt-history.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
-import { DeliveryModule } from '../delivery/delivery.module';
+import { DiscountModule } from '../discounts/discount.module';
+import { PaymentAccount } from '../payment-accounts/payment-account.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Order, OrderItem, ReceiptHistory]),
+    TypeOrmModule.forFeature([
+      Order,
+      OrderItem,
+      ReceiptHistory,
+      PaymentAccount,
+    ]),
     NotificationsModule,
-    DeliveryModule,
+    DiscountModule,
   ],
   providers: [OrdersService],
   controllers: [OrdersController],
