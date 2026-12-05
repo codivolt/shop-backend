@@ -92,7 +92,9 @@ export class AuthService {
     return this.generateToken(userWithPermissions || user);
   }
 
-  async sendCode(sendCodeDto: SendCodeDto): Promise<{ message: string }> {
+  async sendCode(
+    sendCodeDto: SendCodeDto,
+  ): Promise<{ message: string; devCode?: string }> {
     const phone = normalizePhone(sendCodeDto.phone);
     if (!/^09\d{9}$/.test(phone)) {
       throw new BadRequestException('شماره تلفن نامعتبر است');
@@ -141,6 +143,12 @@ export class AuthService {
       throw new ServiceUnavailableException(
         'ارسال پیامک با خطا مواجه شد؛ لطفاً دوباره تلاش کنید',
       );
+    }
+
+    // In development, expose the code so it can be shown in a toast
+    // (useful when SMS delivery is restricted to allow-listed numbers).
+    if (process.env.NODE_ENV !== 'production') {
+      return { message: 'کد تایید ارسال شد', devCode: code };
     }
 
     return { message: 'کد تایید ارسال شد' };
