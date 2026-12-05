@@ -97,7 +97,10 @@ export class FarapayamakSmsService extends SmsService {
           password,
           to,
           from,
-          text: `کد تایید شما: ${code}`,
+          text: `رولچی
+لذت طعم خیابون
+کد تایید : ${code}
+این کد محرمانه هست لطفا در اختیار کسی قرار داده نشود`,
           isflash: false,
         };
 
