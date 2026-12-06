@@ -17,6 +17,7 @@ import {
   ApiBody,
   ApiParam,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { DiscountService } from './discount.service';
 import {
@@ -80,6 +81,7 @@ export class DiscountController {
   }
 
   @Post('validate')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'اعتبارسنجی کد تخفیف (برای چک‌اوت)' })
   @ApiBody({ type: ValidateDiscountCodeDto })
   @ApiResponse({ status: 200, description: 'نتیجه اعتبارسنجی' })

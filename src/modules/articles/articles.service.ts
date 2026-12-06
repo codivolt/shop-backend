@@ -14,6 +14,7 @@ import {
   resolvePagination,
 } from '../../common/utils/pagination.util';
 import { slugify } from '../../common/utils/slug.util';
+import { sanitizeRichText } from '../../common/utils/sanitize.util';
 
 @Injectable()
 export class ArticlesService {
@@ -34,6 +35,7 @@ export class ArticlesService {
 
     const article = this.articlesRepository.create({
       ...createArticleDto,
+      content: sanitizeRichText(createArticleDto.content),
       slug,
       status,
       publishedAt: status === ArticleStatus.PUBLISHED ? new Date() : null,
@@ -108,6 +110,9 @@ export class ArticlesService {
     }
 
     const { slug: _slug, ...rest } = updateArticleDto;
+    if (rest.content !== undefined) {
+      rest.content = sanitizeRichText(rest.content);
+    }
     this.articlesRepository.merge(article, rest);
 
     if (rest.status !== undefined) {

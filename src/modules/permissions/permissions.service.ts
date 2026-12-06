@@ -48,6 +48,7 @@ const DEFAULT_PERMISSIONS = [
   },
   { key: 'brands.create', name: 'ایجاد برند', description: 'ایجاد برند جدید' },
   { key: 'brands.update', name: 'ویرایش برند', description: 'بروزرسانی برند' },
+  { key: 'brands.delete', name: 'حذف برند', description: 'حذف برند' },
   {
     key: 'categories.view',
     name: 'مشاهده دسته‌بندی‌ها',
@@ -192,31 +193,30 @@ export class PermissionsService implements OnModuleInit {
             await manager.save(Permission, toCreate);
             this.logger.log(`${toCreate.length} مجاز جدید ایجاد شد`);
           } catch (error) {
-            // Another instance booted at the same time and won the unique key.
+            // Another instance booted at the same time and won the unique key;
+            // it also owns the default role grants for those rows.
             if (!isDuplicateEntryError(error)) throw error;
+            return;
           }
         }
 
-        const allPermissions = await manager.find(Permission);
+        // Default role grants are only applied to permissions created by this
+        // run. Re-granting every boot would silently undo an administrator's
+        // deliberate revocation of a permission from a role.
+        if (toCreate.length === 0) {
+          return;
+        }
+
         const roles = [UserRole.ADMIN, UserRole.SUPER_ADMIN];
-
-        const existingRolePerms = await manager.find(RolePermission);
-        const existingRPSet = new Set(
-          existingRolePerms.map((rp) => `${rp.role}:${rp.permissionId}`),
-        );
-
         const rows: RolePermission[] = [];
-        for (const permission of allPermissions) {
+        for (const permission of toCreate) {
           for (const role of roles) {
-            const key = `${role}:${permission.id}`;
-            if (!existingRPSet.has(key)) {
-              rows.push(
-                manager.create(RolePermission, {
-                  role,
-                  permissionId: permission.id,
-                }),
-              );
-            }
+            rows.push(
+              manager.create(RolePermission, {
+                role,
+                permissionId: permission.id,
+              }),
+            );
           }
         }
 
@@ -232,7 +232,7 @@ export class PermissionsService implements OnModuleInit {
         }
 
         this.logger.log(
-          `مجازهای پیش‌فرض بررسی شد (تعداد: ${allPermissions.length})`,
+          `مجازهای پیش‌فرض بررسی شد (تعداد جدید: ${toCreate.length})`,
         );
       });
     } catch (error) {

@@ -341,6 +341,12 @@ export class ProductsService {
       });
     }
 
+    if (query.isFeatured !== undefined) {
+      qb.andWhere('product.isFeatured = :isFeatured', {
+        isFeatured: query.isFeatured,
+      });
+    }
+
     if (query.minPrice !== undefined) {
       qb.andWhere('product.price >= :minPrice', { minPrice: query.minPrice });
     }

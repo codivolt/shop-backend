@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsString,
+  Matches,
   IsOptional,
   IsUUID,
   IsNumber,
@@ -9,6 +10,10 @@ import {
   IsBoolean,
   Min,
 } from 'class-validator';
+import {
+  SAFE_IMAGE_URL_MESSAGE,
+  SAFE_IMAGE_URL_PATTERN,
+} from '../../../common/utils/url.util';
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>
   value === '' || value === null ? undefined : value;
@@ -56,6 +61,7 @@ export class CreateProductDto {
     description: 'لینک تصویر',
   })
   @IsString()
+  @Matches(SAFE_IMAGE_URL_PATTERN, { message: SAFE_IMAGE_URL_MESSAGE })
   @IsOptional()
   imageUrl?: string;
 
@@ -130,6 +136,7 @@ export class UpdateProductDto {
 
   @ApiPropertyOptional()
   @IsString()
+  @Matches(SAFE_IMAGE_URL_PATTERN, { message: SAFE_IMAGE_URL_MESSAGE })
   @IsOptional()
   imageUrl?: string;
 

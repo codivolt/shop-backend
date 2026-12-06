@@ -71,7 +71,7 @@ export async function processAndSaveImage(
 
   const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.webp`;
 
-  const buffer = await sharp(file.buffer)
+  const buffer = await sharp(file.buffer, { limitInputPixels: 25_000_000 })
     .rotate()
     .resize(options.width, options.height, {
       fit: 'inside',

@@ -27,6 +27,14 @@ export class ProductQueryDto extends PaginationDto {
   isActive?: boolean;
 
   @IsOptional()
+  @Transform(
+    ({ value }) =>
+      value === true || value === 'true' || value === 1 || value === '1',
+  )
+  @IsBoolean()
+  isFeatured?: boolean;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)

@@ -26,19 +26,24 @@ export class UpdateProfileDto {
   @Matches(/^09\d{9}$/, { message: 'شماره موبایل معتبر نیست' })
   phone?: string;
 
-  @ApiPropertyOptional({ example: '0012345679', description: 'کد ملی' })
+  @ApiPropertyOptional({
+    example: '123456',
+    description:
+      'کد تایید ارسال‌شده به شماره جدید (برای تغییر شماره الزامی است)',
+  })
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{6}$/, { message: 'کد تایید باید ۶ رقم باشد' })
+  phoneCode?: string;
+
+  @ApiPropertyOptional({
+    example: '0012345679',
+    description: 'کد ملی',
+  })
   @IsString()
   @IsOptional()
   @Matches(/^\d{10}$/, { message: 'کد ملی باید ۱۰ رقم باشد' })
   nationalId?: string;
-
-  @ApiPropertyOptional({
-    example: '/uploads/avatars/avatar.png',
-    description: 'لینک آواتار',
-  })
-  @IsString()
-  @IsOptional()
-  avatarUrl?: string;
 
   @ApiPropertyOptional({
     example: 'REF12345',
@@ -51,6 +56,16 @@ export class UpdateProfileDto {
       'کد رفرال باید فقط شامل حروف بزرگ انگلیسی و عدد باشد (۶ تا ۲۰ کاراکتر)',
   })
   referralCode?: string;
+}
+
+export class ApplyReferralCodeDto {
+  @ApiProperty({ example: 'REF12345', description: 'کد رفرال معرف' })
+  @IsString()
+  @Matches(/^[A-Z0-9]{6,20}$/, {
+    message:
+      'کد رفرال باید فقط شامل حروف بزرگ انگلیسی و عدد باشد (۶ تا ۲۰ کاراکتر)',
+  })
+  referralCode: string;
 }
 
 export class ChangePasswordDto {

@@ -5,10 +5,12 @@ import {
   IsUUID,
   IsArray,
   ArrayMinSize,
+  ArrayMaxSize,
   ValidateNested,
   IsOptional,
   IsEnum,
   IsInt,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -45,6 +47,7 @@ export class CreateOrderItemDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(1000)
   quantity: number;
 }
 
@@ -56,13 +59,12 @@ export class CreateOrderDto {
   @IsUUID()
   addressId: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440003',
     description: 'شناسه روش ارسال',
   })
   @IsUUID()
-  @IsOptional()
-  deliveryMethodId?: string;
+  deliveryMethodId: string;
 
   @ApiPropertyOptional({
     example: 'card_to_card',
@@ -104,6 +106,7 @@ export class CreateOrderDto {
   })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
   items: CreateOrderItemDto[];

@@ -17,6 +17,13 @@ export class MockSmsService extends SmsService {
       );
     }
 
+    if (process.env.NODE_ENV === 'production') {
+      // Even when mock sending is explicitly allowed, production logs must
+      // never contain live OTPs.
+      console.log(`[SMS] mock message queued for ${phone}`);
+      return;
+    }
+
     console.log(`\n╔═══════════════════════════════════════════╗`);
     console.log(`║  SMS کد تایید برای ${phone}`);
     console.log(`║  کد: ${code}`);

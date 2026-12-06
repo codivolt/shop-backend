@@ -1,5 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, Min, Max } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 
 export class PaginationDto {
@@ -8,6 +15,7 @@ export class PaginationDto {
   @Transform(({ value }) => parseInt(value, 10))
   @IsInt()
   @Min(1)
+  @Max(100_000)
   page?: number;
 
   @ApiPropertyOptional({
@@ -25,6 +33,7 @@ export class PaginationDto {
   @ApiPropertyOptional({ example: '', description: 'جستجو' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   search?: string;
 }
 

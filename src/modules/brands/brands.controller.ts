@@ -94,8 +94,9 @@ export class BrandsController {
   @ApiOperation({ summary: 'حذف برند (فقط ادمین)' })
   @ApiParam({ name: 'id', description: 'شناسه برند' })
   @ApiResponse({ status: 200, description: 'برند حذف شد' })
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.BRANDS_DELETE)
   async remove(@Param('id') id: string): Promise<void> {
     return this.brandsService.remove(id);
   }

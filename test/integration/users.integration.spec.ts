@@ -6,11 +6,12 @@ import { UsersModule } from '../../src/modules/users/users.module';
 import { AuthModule } from '../../src/modules/auth/auth.module';
 import { UsersService } from '../../src/modules/users/users.service';
 import { User, UserRole } from '../../src/modules/users/users.entity';
+import { CreateUserDto } from '../../src/modules/users/dto/create-user.dto';
 import {
-  CreateUserDto,
   UpdateProfileDto,
   ChangePasswordDto,
-} from '../../src/modules/users/dto/create-user.dto';
+} from '../../src/modules/users/dto/update-profile.dto';
+import { VerificationCode } from '../../src/modules/auth/verification-code.entity';
 import { UserQueryDto } from '../../src/modules/users/dto/user-query.dto';
 import {
   createIntegrationModule,
@@ -29,12 +30,14 @@ describe('Users Module Integration Tests', () => {
   let module: TestingModule;
   let usersService: UsersService;
   let userRepository: Repository<User>;
+  let verificationCodeRepository: Repository<VerificationCode>;
 
   beforeAll(async () => {
     module = await createIntegrationModule([UsersModule, AuthModule]);
 
     usersService = module.get<UsersService>(UsersService);
     userRepository = getRepository(module, User);
+    verificationCodeRepository = getRepository(module, VerificationCode);
   });
 
   afterAll(async () => {
@@ -43,7 +46,14 @@ describe('Users Module Integration Tests', () => {
 
   beforeEach(async () => {
     await userRepository.clear();
+    await verificationCodeRepository.clear();
   });
+
+  async function issuePhoneCode(phone: string, code = '123456') {
+    const verificationCode = verificationCodeRepository.create({ phone });
+    await verificationCode.setCode(code);
+    await verificationCodeRepository.save(verificationCode);
+  }
 
   describe('User CRUD Operations', () => {
     it('should create user with admin role', async () => {
@@ -210,10 +220,12 @@ describe('Users Module Integration Tests', () => {
     });
 
     it('should update user profile', async () => {
+      await issuePhoneCode('09121112233');
       const updateDto: UpdateProfileDto = {
         firstName: 'Updated',
         lastName: 'Profile',
         phone: '09121112233',
+        phoneCode: '123456',
       };
 
       const result = await usersService.updateProfile(testUser.id, updateDto);
@@ -224,8 +236,10 @@ describe('Users Module Integration Tests', () => {
     });
 
     it('should throw ConflictException if phone taken', async () => {
+      await issuePhoneCode(testUser.phone);
       const updateDto: UpdateProfileDto = {
         phone: testUser.phone,
+        phoneCode: '123456',
       };
 
       await expect(

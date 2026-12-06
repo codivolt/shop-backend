@@ -185,6 +185,18 @@ export class OrdersController {
       throw new BadRequestException('فایل فیش را انتخاب کنید');
     }
 
+    // Authorize before touching the file: validating/processing an image for
+    // an order the caller does not own would still burn CPU and storage.
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    const order = isAdmin
+      ? await this.ordersService.findById(id)
+      : await this.ordersService.findByIdAndUser(id, user.id);
+
+    if (!order) {
+      throw new NotFoundException('سفارش یافت نشد');
+    }
+
     validateImageFile(file);
 
     const filename = await processAndSaveImage(file, 'receipts', this.storage, {
@@ -192,16 +204,19 @@ export class OrdersController {
       height: 1920,
     });
 
-    const order =
-      user.role === UserRole.ADMIN
-        ? await this.ordersService.findById(id)
-        : await this.ordersService.findByIdAndUser(id, user.id);
-
-    if (!order) {
-      throw new NotFoundException('سفارش یافت نشد');
-    }
-
     return this.ordersService.updateReceipt(id, `/files/receipts/${filename}`);
+  }
+
+  @Post(':id/cancel')
+  @ApiOperation({ summary: 'لغو سفارش پرداخت‌نشده توسط کاربر' })
+  @ApiParam({ name: 'id', description: 'شناسه سفارش' })
+  @ApiResponse({ status: 200, description: 'سفارش لغو شد', type: Order })
+  @UseGuards(JwtAuthGuard)
+  async cancelByUser(
+    @CurrentUser() user: User,
+    @Param('id') id: string,
+  ): Promise<Order> {
+    return this.ordersService.cancelByUser(user.id, id);
   }
 
   @Delete(':id')

@@ -14,7 +14,11 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
+import {
+  ApplyReferralCodeDto,
+  ChangePasswordDto,
+  UpdateProfileDto,
+} from './dto/update-profile.dto';
 import {
   CreateReferralTierDto,
   UpdateReferralTierDto,
@@ -110,14 +114,7 @@ export class UsersController {
 
   @Post('me/referral')
   @ApiOperation({ summary: 'اعمال کد رفرال به حساب کاربر' })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        referralCode: { type: 'string', example: 'REF12345' },
-      },
-    },
-  })
+  @ApiBody({ type: ApplyReferralCodeDto })
   @ApiResponse({ status: 200, description: 'کد رفرال اعمال شد' })
   @ApiResponse({
     status: 400,
@@ -126,7 +123,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   async applyReferral(
     @CurrentUser() user: User,
-    @Body() body: { referralCode: string },
+    @Body() body: ApplyReferralCodeDto,
   ): Promise<{ message: string }> {
     await this.usersService.applyReferralCode(user.id, body.referralCode);
     return { message: 'کد رفرال با موفقیت اعمال شد' };
@@ -163,10 +160,48 @@ export class UsersController {
     });
 
     return toPublicUser(
-      await this.usersService.updateProfile(user.id, {
-        avatarUrl: `/files/avatars/${filename}`,
-      }),
+      await this.usersService.setAvatar(user.id, `/files/avatars/${filename}`),
     );
+  }
+
+  @Post('upload-avatar')
+  @ApiOperation({
+    summary: 'بارگذاری عکس برای پروفایل کاربران (فقط ادمین)',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'تصویر آپلود شد',
+    schema: { type: 'object', properties: { avatarUrl: { type: 'string' } } },
+  })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }),
+  )
+  async uploadUserAvatar(
+    @UploadedFile() file?: Express.Multer.File,
+  ): Promise<{ avatarUrl: string }> {
+    if (!file) {
+      throw new BadRequestException('فایل تصویر را انتخاب کنید');
+    }
+
+    validateImageFile(file);
+
+    const filename = await processAndSaveImage(file, 'avatars', this.storage, {
+      width: 512,
+      height: 512,
+    });
+
+    return { avatarUrl: `/files/avatars/${filename}` };
   }
 
   @Get()
@@ -178,7 +213,16 @@ export class UsersController {
   async findAll(
     @Query() query: UserQueryDto,
   ): Promise<PaginatedResponse<User>> {
-    return this.usersService.findAll(query);
+    const result = await this.usersService.findAll(query);
+    return {
+      ...result,
+      data: result.data.map((user) => this.withoutTokenVersion(user)),
+    };
+  }
+
+  private withoutTokenVersion(user: User): User {
+    const { tokenVersion: _tokenVersion, ...rest } = user;
+    return rest as User;
   }
 
   @Get(':id')
@@ -193,7 +237,7 @@ export class UsersController {
     if (!user) {
       throw new NotFoundException('کاربر یافت نشد');
     }
-    return user;
+    return this.withoutTokenVersion(user);
   }
 
   @Get(':id/addresses')
@@ -227,7 +271,12 @@ export class UsersController {
     @Body() updateUserDto: UpdateUserDto,
     @CurrentUser() currentUser: User,
   ): Promise<User> {
-    return this.usersService.update(id, updateUserDto, currentUser.role);
+    return this.usersService.update(
+      id,
+      updateUserDto,
+      currentUser.role,
+      currentUser.id,
+    );
   }
 
   @Delete(':id')

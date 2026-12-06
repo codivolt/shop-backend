@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -13,6 +14,7 @@ export class SearchQueryDto {
   @ApiProperty({ example: 'گوشی', description: 'عبارت جستجو' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   q: string;
 
   @ApiPropertyOptional({

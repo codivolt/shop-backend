@@ -3,6 +3,7 @@ import {
   Injectable,
   ConflictException,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, Like, Repository } from 'typeorm';
@@ -10,6 +11,7 @@ import * as bcrypt from 'bcryptjs';
 import { User, UserRole } from './users.entity';
 import { ReferralTier } from './referral-tier.entity';
 import { RefreshToken } from '../auth/refresh-token.entity';
+import { VerificationCode } from '../auth/verification-code.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UserQueryDto } from './dto/user-query.dto';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
@@ -26,7 +28,10 @@ import {
   normalizePhone,
   phoneLookupVariants,
 } from '../../common/utils/phone.util';
-import { isDuplicateEntryError } from '../../common/utils/typeorm-error.util';
+import {
+  isDuplicateEntryError,
+  isLockError,
+} from '../../common/utils/typeorm-error.util';
 
 @Injectable()
 export class UsersService {
@@ -37,6 +42,8 @@ export class UsersService {
     private referralTierRepository: Repository<ReferralTier>,
     @InjectRepository(RefreshToken)
     private refreshTokensRepository: Repository<RefreshToken>,
+    @InjectRepository(VerificationCode)
+    private verificationCodesRepository: Repository<VerificationCode>,
   ) {}
 
   async create(
@@ -49,11 +56,12 @@ export class UsersService {
     }
 
     if (
-      createUserDto.role === UserRole.SUPER_ADMIN &&
-      currentUserRole !== UserRole.SUPER_ADMIN
+      currentUserRole !== UserRole.SUPER_ADMIN &&
+      (createUserDto.role === UserRole.ADMIN ||
+        createUserDto.role === UserRole.SUPER_ADMIN)
     ) {
       throw new BadRequestException(
-        'فقط مدیر فوق العاده می‌تواند نقش مدیر فوق العاده تخصیص دهد',
+        'فقط مدیر فوق العاده می‌تواند نقش مدیر تخصیص دهد',
       );
     }
 
@@ -182,14 +190,7 @@ export class UsersService {
   async search(term: string, limit: number): Promise<User[]> {
     return this.usersRepository
       .createQueryBuilder('u')
-      .select([
-        'u.id',
-        'u.firstName',
-        'u.lastName',
-        'u.email',
-        'u.role',
-        'u.phone',
-      ])
+      .select(['u.id', 'u.firstName', 'u.lastName', 'u.email', 'u.role'])
       .where(
         'u.email LIKE :term OR u.firstName LIKE :term OR u.lastName LIKE :term OR u.phone LIKE :term',
         { term: `${term}%` },
@@ -203,31 +204,33 @@ export class UsersService {
     id: string,
     data: Partial<User>,
     currentUserRole: UserRole,
+    currentUserId?: string,
   ): Promise<User> {
     const user = await this.findById(id);
     if (!user) {
       throw new NotFoundException('کاربر یافت نشد');
     }
 
-    if (
-      data.role === UserRole.SUPER_ADMIN &&
-      currentUserRole !== UserRole.SUPER_ADMIN
-    ) {
-      throw new BadRequestException(
-        'فقط مدیر فوق العاده می‌تواند نقش مدیر فوق العاده تخصیص دهد',
-      );
-    }
-
-    // An admin must not be able to demote, deactivate or otherwise modify a
-    // super admin account (privilege escalation guard).
-    if (
-      user.role === UserRole.SUPER_ADMIN &&
-      currentUserRole !== UserRole.SUPER_ADMIN &&
-      (data.role !== undefined || data.isActive === false)
-    ) {
-      throw new BadRequestException(
-        'فقط مدیر فوق العاده می‌تواند حساب مدیر فوق العاده را تغییر دهد',
-      );
+    // Only a super admin may touch privileged accounts or grant privileged
+    // roles; otherwise any admin could demote, reset or lock out another
+    // admin (or promote a helper into an admin account).
+    if (currentUserRole !== UserRole.SUPER_ADMIN) {
+      const targetIsPrivileged =
+        user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+      if (
+        targetIsPrivileged &&
+        id !== currentUserId &&
+        Object.keys(data).length > 0
+      ) {
+        throw new BadRequestException(
+          'فقط مدیر فوق العاده می‌تواند حساب مدیران را تغییر دهد',
+        );
+      }
+      if (data.role === UserRole.ADMIN || data.role === UserRole.SUPER_ADMIN) {
+        throw new BadRequestException(
+          'فقط مدیر فوق العاده می‌تواند نقش مدیر تخصیص دهد',
+        );
+      }
     }
 
     // Column-scoped update: a full-entity save would overwrite fields changed
@@ -239,7 +242,16 @@ export class UsersService {
     if (data.role !== undefined) payload.role = data.role;
     if (data.isActive !== undefined) payload.isActive = data.isActive;
     if (data.phone) {
-      payload.phone = normalizePhone(data.phone);
+      const normalizedPhone = normalizePhone(data.phone);
+      if (normalizedPhone !== user.phone) {
+        // Admin-set numbers are not proven by the owner, so they must not
+        // inherit a previous verification.
+        payload.phoneVerifiedAt = null;
+        if (user.phone && user.email === `${user.phone}@phone.local`) {
+          payload.email = `${normalizedPhone}@phone.local`;
+        }
+      }
+      payload.phone = normalizedPhone;
     }
 
     const passwordChanged = Boolean(data.password);
@@ -252,7 +264,16 @@ export class UsersService {
     }
 
     if (Object.keys(payload).length > 0) {
-      await this.usersRepository.update(id, payload);
+      try {
+        await this.usersRepository.update(id, payload);
+      } catch (error) {
+        if (isDuplicateEntryError(error)) {
+          throw new ConflictException(
+            'این ایمیل یا شماره تماس قبلاً ثبت شده است',
+          );
+        }
+        throw error;
+      }
     }
 
     const saved = await this.findById(id);
@@ -279,21 +300,29 @@ export class UsersService {
     const payload: Partial<User> = {};
     if (data.firstName !== undefined) payload.firstName = data.firstName;
     if (data.lastName !== undefined) payload.lastName = data.lastName;
-    if (data.avatarUrl !== undefined) payload.avatarUrl = data.avatarUrl;
 
     if (data.phone) {
       const normalizedPhone = normalizePhone(data.phone);
       if (normalizedPhone !== user.phone) {
+        if (!data.phoneCode) {
+          throw new BadRequestException(
+            'برای تغییر شماره موبایل ابتدا کد تایید ارسال‌شده به شماره جدید را وارد کنید',
+          );
+        }
+
         const phoneOwner = await this.findByPhone(normalizedPhone);
         if (phoneOwner && phoneOwner.id !== id) {
           throw new ConflictException('این شماره موبایل قبلاً ثبت شده است');
         }
 
+        await this.consumePhoneCode(normalizedPhone, data.phoneCode);
+
+        payload.phone = normalizedPhone;
+        payload.phoneVerifiedAt = new Date();
         if (!user.phone || user.email === `${user.phone}@phone.local`) {
           payload.email = `${normalizedPhone}@phone.local`;
         }
       }
-      payload.phone = normalizedPhone;
     }
 
     if (data.nationalId && data.nationalId !== user.nationalId) {
@@ -311,7 +340,16 @@ export class UsersService {
     // `referralCode` in the profile payload is intentionally ignored: applying
     // a referral is a separate, validated endpoint (POST /users/me/referral).
     if (Object.keys(payload).length > 0) {
-      await this.usersRepository.update(id, payload);
+      try {
+        await this.usersRepository.update(id, payload);
+      } catch (error) {
+        if (isDuplicateEntryError(error)) {
+          throw new ConflictException(
+            'این ایمیل یا شماره موبایل قبلاً ثبت شده است',
+          );
+        }
+        throw error;
+      }
     }
 
     const saved = await this.findById(id);
@@ -319,6 +357,92 @@ export class UsersService {
       throw new NotFoundException('کاربر یافت نشد');
     }
     return saved;
+  }
+
+  async setAvatar(id: string, avatarUrl: string): Promise<User> {
+    await this.usersRepository.update(id, { avatarUrl });
+    const saved = await this.findById(id);
+    if (!saved) {
+      throw new NotFoundException('کاربر یافت نشد');
+    }
+    return saved;
+  }
+
+  /**
+   * Verifies and consumes the phone-verification code under a row lock so
+   * parallel guesses cannot exceed the attempt limit. Mirrors the auth flow;
+   * the code TTL and attempt cap live on the VerificationCode entity.
+   */
+  private async consumePhoneCode(phone: string, code: string): Promise<void> {
+    type Outcome = 'ok' | 'missing' | 'expired' | 'too-many' | 'invalid';
+
+    const outcome = await this.withLockRetry(() =>
+      this.verificationCodesRepository.manager.transaction(
+        async (manager): Promise<Outcome> => {
+          const repository = manager.getRepository(VerificationCode);
+          const verificationCode = await repository.findOne({
+            where: { phone },
+            lock: { mode: 'pessimistic_write' },
+          });
+
+          if (!verificationCode) return 'missing';
+
+          if (new Date() > new Date(verificationCode.expiresAt)) {
+            await repository.remove(verificationCode);
+            return 'expired';
+          }
+
+          if (!(await verificationCode.validateCode(code))) {
+            verificationCode.attempts += 1;
+            if (verificationCode.attempts >= 5) {
+              await repository.remove(verificationCode);
+              return 'too-many';
+            }
+            await repository.save(verificationCode);
+            return 'invalid';
+          }
+
+          await repository.remove(verificationCode);
+          return 'ok';
+        },
+      ),
+    );
+
+    if (outcome === 'missing') {
+      throw new UnauthorizedException(
+        'برای این شماره کد تاییدی ارسال نشده است',
+      );
+    }
+    if (outcome === 'expired') {
+      throw new UnauthorizedException('کد تایید منقضی شده است');
+    }
+    if (outcome === 'too-many') {
+      throw new UnauthorizedException(
+        'تعداد تلاش‌های ناموفق بیش از حد مجاز است. کد جدید درخواست کنید.',
+      );
+    }
+    if (outcome === 'invalid') {
+      throw new UnauthorizedException('کد تایید اشتباه است');
+    }
+  }
+
+  /**
+   * InnoDB reports gap/row lock contention (e.g. concurrent first-time code
+   * sends) as a deadlock; retrying avoids surfacing it as a 500.
+   */
+  private async withLockRetry<T>(work: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work();
+      } catch (error) {
+        if (!isLockError(error) || attempt >= 3) {
+          throw error;
+        }
+        await new Promise((resolve) =>
+          setTimeout(resolve, 20 * attempt + Math.floor(Math.random() * 40)),
+        );
+      }
+    }
   }
 
   private assertValidNationalId(value: string): void {
@@ -385,6 +509,24 @@ export class UsersService {
     await this.usersRepository.update(id, { phoneVerifiedAt: new Date() });
   }
 
+  async recordLoginFailure(
+    id: string,
+    attempts: number,
+    lockedUntil: Date | null,
+  ): Promise<void> {
+    await this.usersRepository.update(id, {
+      failedLoginAttempts: attempts,
+      lockedUntil,
+    });
+  }
+
+  async clearLoginFailures(id: string): Promise<void> {
+    await this.usersRepository.update(id, {
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    });
+  }
+
   async incrementTokenVersion(id: string): Promise<void> {
     await this.usersRepository.increment({ id }, 'tokenVersion', 1);
   }
@@ -395,13 +537,12 @@ export class UsersService {
       throw new NotFoundException('کاربر یافت نشد');
     }
 
-    if (
-      user.role === UserRole.SUPER_ADMIN &&
-      currentUserRole !== UserRole.SUPER_ADMIN
-    ) {
-      throw new BadRequestException(
-        'فقط مدیر فوق العاده می‌تواند حساب مدیر فوق العاده را حذف کند',
-      );
+    if (currentUserRole !== UserRole.SUPER_ADMIN) {
+      if (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) {
+        throw new BadRequestException(
+          'فقط مدیر فوق العاده می‌تواند حساب مدیران را حذف کند',
+        );
+      }
     }
 
     await this.refreshTokensRepository.delete({ userId: id });
@@ -433,7 +574,7 @@ export class UsersService {
       const referrer = await manager.findOne(User, {
         where: { referralCode },
       });
-      if (!referrer) {
+      if (!referrer || !referrer.isActive) {
         throw new BadRequestException('کد رفرال معتبر نیست');
       }
 
@@ -470,11 +611,7 @@ export class UsersService {
 
     const totalReferrals = await this.usersRepository
       .createQueryBuilder('referrer')
-      .leftJoin(
-        'User',
-        'referred',
-        'referred.referredBy = referrer.referralCode',
-      )
+      .leftJoin('User', 'referred', 'referred.referredBy = referrer.id')
       .select('referrer.id', 'id')
       .addSelect('referrer.firstName', 'firstName')
       .addSelect('referrer.lastName', 'lastName')
@@ -490,7 +627,10 @@ export class UsersService {
     return {
       totalUsers,
       usersWithReferrals,
-      totalReferrals: usersWithReferrals,
+      totalReferrals: totalReferrals.reduce(
+        (sum, row) => sum + Number(row.referralCount),
+        0,
+      ),
       topReferrers: totalReferrals.map((r) => ({
         id: r.id,
         firstName: r.firstName,

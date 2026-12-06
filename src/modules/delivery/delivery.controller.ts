@@ -23,9 +23,12 @@ import {
   DeliveryMethodResponse,
 } from './dto/delivery-method.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { PERMISSIONS } from '../auth/constants';
+import { UserRole } from '../users/users.entity';
 
 @ApiTags('روش‌های ارسال')
 @ApiBearerAuth('access-token')
@@ -88,7 +91,8 @@ export class DeliveryController {
     description: 'روش ارسال ایجاد شد',
     type: DeliveryMethodResponse,
   })
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.DELIVERY_CREATE)
   async create(
     @Body() dto: CreateDeliveryMethodDto,
@@ -105,7 +109,8 @@ export class DeliveryController {
     description: 'روش ارسال بروزرسانی شد',
     type: DeliveryMethodResponse,
   })
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.DELIVERY_UPDATE)
   async update(
     @Param('id') id: string,
@@ -118,7 +123,8 @@ export class DeliveryController {
   @ApiOperation({ summary: 'حذف روش ارسال' })
   @ApiParam({ name: 'id', description: 'شناسه روش ارسال' })
   @ApiResponse({ status: 200, description: 'روش ارسال حذف شد' })
-  @UseGuards(JwtAuthGuard, PermissionsGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.DELIVERY_DELETE)
   async remove(@Param('id') id: string): Promise<{ message: string }> {
     await this.deliveryService.remove(id);

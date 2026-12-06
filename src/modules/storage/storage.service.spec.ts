@@ -1,7 +1,13 @@
 import { StorageService } from './storage.service';
 
 describe('StorageService', () => {
-  const config: any = { get: jest.fn((key: string, def?: any) => def) };
+  const config: any = {
+    get: jest.fn((key: string, def?: any) => {
+      if (key === 'MINIO_ACCESS_KEY') return 'test-access-key';
+      if (key === 'MINIO_SECRET_KEY') return 'test-secret-key';
+      return def;
+    }),
+  };
   const service = new StorageService(config);
 
   it('exposes the storage operations', () => {

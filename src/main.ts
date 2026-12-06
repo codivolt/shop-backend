@@ -14,8 +14,10 @@ async function bootstrap() {
 
   app.use(
     helmet({
-      // Swagger UI is served in dev and needs inline styles/scripts.
-      contentSecurityPolicy: false,
+      // Swagger UI is served in dev only and needs inline styles/scripts;
+      // production keeps helmet's default CSP.
+      contentSecurityPolicy:
+        process.env.NODE_ENV === 'production' ? undefined : false,
       // Product/receipt images are embedded from the storefront origins.
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       crossOriginEmbedderPolicy: false,

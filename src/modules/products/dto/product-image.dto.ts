@@ -1,6 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsString, IsOptional, IsBoolean, IsInt, Min } from 'class-validator';
+import {
+  IsString,
+  Matches,
+  IsOptional,
+  IsBoolean,
+  IsInt,
+  Min,
+} from 'class-validator';
+import {
+  SAFE_IMAGE_URL_MESSAGE,
+  SAFE_IMAGE_URL_PATTERN,
+} from '../../../common/utils/url.util';
 
 export class CreateProductImageDto {
   @ApiPropertyOptional({
@@ -8,6 +19,7 @@ export class CreateProductImageDto {
     description: 'لینک تصویر (در صورت آپلود فایل، خودکار محاسبه می‌شود)',
   })
   @IsString()
+  @Matches(SAFE_IMAGE_URL_PATTERN, { message: SAFE_IMAGE_URL_MESSAGE })
   @IsOptional()
   imageUrl?: string;
 
@@ -31,6 +43,7 @@ export class CreateProductImageDto {
 export class UpdateProductImageDto {
   @ApiPropertyOptional()
   @IsString()
+  @Matches(SAFE_IMAGE_URL_PATTERN, { message: SAFE_IMAGE_URL_MESSAGE })
   @IsOptional()
   imageUrl?: string;
 

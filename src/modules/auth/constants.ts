@@ -10,6 +10,7 @@ export const PERMISSIONS = {
   BRANDS_VIEW: 'brands.view',
   BRANDS_CREATE: 'brands.create',
   BRANDS_UPDATE: 'brands.update',
+  BRANDS_DELETE: 'brands.delete',
   ARTICLES_VIEW: 'articles.view',
   ARTICLES_CREATE: 'articles.create',
   ARTICLES_UPDATE: 'articles.update',

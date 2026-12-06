@@ -37,6 +37,7 @@ const DEFAULT_PERMISSIONS = [
   },
   { key: 'brands.create', name: 'ایجاد برند', description: 'ایجاد برند جدید' },
   { key: 'brands.update', name: 'ویرایش برند', description: 'بروزرسانی برند' },
+  { key: 'brands.delete', name: 'حذف برند', description: 'حذف برند' },
   {
     key: 'articles.view',
     name: 'مشاهده مقالات',
@@ -218,6 +219,16 @@ export class SeedService implements OnModuleInit {
   }
 
   async seed() {
+    // Seeding demo accounts is a development convenience; production must
+    // opt in explicitly and never create accounts with well-known passwords.
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.SEED_ALLOW !== 'true'
+    ) {
+      this.logger.log('سيد در محیط production غیرفعال است');
+      return;
+    }
+
     await this.userRepository.manager.transaction(async (manager) => {
       await this.seedPermissions(manager);
       const allPermissions = await manager.find(Permission);
@@ -278,14 +289,30 @@ export class SeedService implements OnModuleInit {
     );
     const adminPassword = this.configService.get<string>(
       'SEED_ADMIN_PASSWORD',
-      'Admin@123',
+      process.env.NODE_ENV === 'production' ? '' : 'Admin@123',
     );
     const adminPhone = this.configService.get<string>(
       'SEED_ADMIN_PHONE',
       adminEmail,
     );
 
+    if (process.env.NODE_ENV === 'production' && !adminPassword) {
+      this.logger.warn(
+        'SEED_ADMIN_PASSWORD تنظیم نشده است؛ ساخت حساب مدیر اولیه انجام نشد',
+      );
+      return;
+    }
+
     for (const u of DEFAULT_USERS) {
+      // Production only provisions the initial super admin; demo admin and
+      // customer accounts with default passwords must never exist there.
+      if (
+        process.env.NODE_ENV === 'production' &&
+        u.role !== UserRole.SUPER_ADMIN
+      ) {
+        continue;
+      }
+
       const email = u.role === UserRole.SUPER_ADMIN ? adminEmail : u.email;
       const password =
         u.role === UserRole.SUPER_ADMIN ? adminPassword : u.password;
@@ -308,9 +335,9 @@ export class SeedService implements OnModuleInit {
       };
 
       if (existing) {
-        manager.merge(User, existing, data);
-        await manager.save(User, existing);
-        this.logger.log(`کاربر ${email} با نقش ${u.role} به‌روزرسانی شد`);
+        // Never reset an existing account's password (or elevate its role)
+        // on boot; those changes belong to the admin UI.
+        this.logger.log(`کاربر ${email} از قبل وجود دارد`);
         continue;
       }
 

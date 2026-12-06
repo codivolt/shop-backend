@@ -27,6 +27,9 @@ export class RefreshToken {
   @Column({ type: 'timestamp' })
   expiresAt: Date;
 
+  @Column({ type: 'timestamp', nullable: true })
+  revokedAt: Date | null;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   userAgent: string | null;
 

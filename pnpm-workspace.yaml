@@ -1,3 +1,10 @@
 allowBuilds:
   '@parcel/watcher': true
   '@scarf/scarf': true
+minimumReleaseAgeExclude:
+  - sanitize-html@2.17.5 || 2.17.6 || 2.17.7 || 2.18.0
+  - decode-uri-component@0.4.3 || 0.5.1
+  - stream-json@3.4.1 || 3.5.1 || 3.6.0
+  - minimatch@11.0.1 || 11.0.8 || 11.0.10
+  - glob@13.0.7 || 14.0.6
+  - cross-spawn@7.1.0 || 7.1.1

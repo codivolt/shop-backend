@@ -1,6 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsString, IsOptional, IsUUID, IsBoolean } from 'class-validator';
+import {
+  IsString,
+  Matches,
+  IsOptional,
+  IsUUID,
+  IsBoolean,
+} from 'class-validator';
+import {
+  SAFE_IMAGE_URL_MESSAGE,
+  SAFE_IMAGE_URL_PATTERN,
+} from '../../../common/utils/url.util';
 
 export class CreateCategoryDto {
   @ApiProperty({ example: 'موبایل', description: 'نام دسته‌بندی' })
@@ -38,6 +48,7 @@ export class CreateCategoryDto {
     description: 'لینک تصویر دسته‌بندی',
   })
   @IsString()
+  @Matches(SAFE_IMAGE_URL_PATTERN, { message: SAFE_IMAGE_URL_MESSAGE })
   @IsOptional()
   imageUrl?: string;
 }
@@ -73,6 +84,7 @@ export class UpdateCategoryDto {
 
   @ApiPropertyOptional()
   @IsString()
+  @Matches(SAFE_IMAGE_URL_PATTERN, { message: SAFE_IMAGE_URL_MESSAGE })
   @IsOptional()
   imageUrl?: string;
 }

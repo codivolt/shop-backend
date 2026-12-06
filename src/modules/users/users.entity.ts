@@ -112,6 +112,12 @@ export class User {
   @Column({ type: 'varchar', length: 255, nullable: true, select: false })
   refreshTokenHash: string | null;
 
+  @Column({ type: 'int', default: 0 })
+  failedLoginAttempts: number;
+
+  @Column({ type: 'datetime', nullable: true })
+  lockedUntil: Date | null;
+
   @ApiPropertyOptional({ example: 'REF12345', description: 'کد رفرال کاربر' })
   @Column({ type: 'varchar', length: 20, unique: true, nullable: true })
   referralCode: string | null;

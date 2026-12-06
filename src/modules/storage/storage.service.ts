@@ -25,26 +25,43 @@ export class StorageService implements OnModuleInit {
   private createClient(): Minio.Client {
     const s3Endpoint = this.config.get<string>('S3_ENDPOINT');
 
+    const s3AccessKey = this.config.get<string>('S3_ACCESS_KEY_ID')?.trim();
+    const s3SecretKey = this.config.get<string>('S3_SECRET_ACCESS_KEY')?.trim();
+
     if (s3Endpoint) {
       const url = new URL(
         s3Endpoint.includes('://') ? s3Endpoint : `https://${s3Endpoint}`,
       );
+      if (!s3AccessKey || !s3SecretKey) {
+        throw new Error(
+          'S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required when S3_ENDPOINT is set',
+        );
+      }
       return new Minio.Client({
         endPoint: url.hostname,
         port: url.port ? Number(url.port) : url.protocol === 'http:' ? 80 : 443,
         useSSL: url.protocol !== 'http:',
         region: this.config.get<string>('S3_REGION') || undefined,
-        accessKey: this.config.get<string>('S3_ACCESS_KEY_ID') ?? '',
-        secretKey: this.config.get<string>('S3_SECRET_ACCESS_KEY') ?? '',
+        accessKey: s3AccessKey,
+        secretKey: s3SecretKey,
       });
+    }
+
+    const accessKey = this.config.get<string>('MINIO_ACCESS_KEY')?.trim();
+    const secretKey = this.config.get<string>('MINIO_SECRET_KEY')?.trim();
+    if (!accessKey || !secretKey) {
+      // Never fall back to the well-known `minioadmin` defaults.
+      throw new Error(
+        'MINIO_ACCESS_KEY and MINIO_SECRET_KEY are required for object storage',
+      );
     }
 
     return new Minio.Client({
       endPoint: this.config.get<string>('MINIO_ENDPOINT') ?? 'localhost',
       port: Number(this.config.get<string>('MINIO_PORT') ?? 9000),
       useSSL: this.config.get<string>('MINIO_USE_SSL') === 'true',
-      accessKey: this.config.get<string>('MINIO_ACCESS_KEY') ?? 'minioadmin',
-      secretKey: this.config.get<string>('MINIO_SECRET_KEY') ?? 'minioadmin',
+      accessKey,
+      secretKey,
     });
   }
 
@@ -99,9 +116,12 @@ export class StorageService implements OnModuleInit {
       });
       return Buffer.concat(chunks);
     } catch (error) {
-      throw new ServiceUnavailableException(
-        `فایل یافت نشد: ${(error as Error).message}`,
+      // Log the backend reason, but do not leak it to the caller (it can
+      // contain bucket keys or endpoint details).
+      this.logger.warn(
+        `Object storage read failed: ${(error as Error).message}`,
       );
+      throw new ServiceUnavailableException('فایل در دسترس نیست');
     }
   }
 

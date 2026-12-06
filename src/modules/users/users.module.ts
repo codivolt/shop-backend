@@ -5,11 +5,17 @@ import { UsersController } from './users.controller';
 import { User } from './users.entity';
 import { ReferralTier } from './referral-tier.entity';
 import { RefreshToken } from '../auth/refresh-token.entity';
+import { VerificationCode } from '../auth/verification-code.entity';
 import { AddressesModule } from '../addresses/addresses.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, ReferralTier, RefreshToken]),
+    TypeOrmModule.forFeature([
+      User,
+      ReferralTier,
+      RefreshToken,
+      VerificationCode,
+    ]),
     AddressesModule,
   ],
   providers: [UsersService],

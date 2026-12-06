@@ -9,6 +9,9 @@ import {
 
 @Entity('audit_logs')
 @Index(['createdAt'])
+@Index(['action', 'createdAt'])
+@Index(['resource', 'createdAt'])
+@Index(['userId', 'createdAt'])
 export class AuditLog {
   @ApiProperty()
   @PrimaryGeneratedColumn('uuid')
@@ -38,9 +41,34 @@ export class AuditLog {
   @Column({ type: 'varchar', length: 500 })
   path: string;
 
+  @ApiPropertyOptional({
+    example: 'DELETE',
+    description: 'نوع عمل انجام‌شده',
+  })
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  action: string | null;
+
+  @ApiPropertyOptional({ example: 'orders', description: 'منبع تحت تأثیر' })
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  resource: string | null;
+
+  @ApiPropertyOptional({ description: 'شناسه رکورد تحت تأثیر' })
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  resourceId: string | null;
+
+  @ApiPropertyOptional({
+    description: 'جزییات پاک‌سازی‌شده درخواست (بدون رمز و توکن)',
+  })
+  @Column({ type: 'json', nullable: true })
+  details: Record<string, unknown> | null;
+
   @ApiPropertyOptional({ description: 'کد وضعیت پاسخ' })
   @Column({ type: 'int', nullable: true })
   statusCode: number | null;
+
+  @ApiPropertyOptional({ description: 'پیام خطا در صورت شکست عملیات' })
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  errorMessage: string | null;
 
   @ApiPropertyOptional({ description: 'آی‌پی انجام‌دهنده' })
   @Column({ type: 'varchar', length: 64, nullable: true })

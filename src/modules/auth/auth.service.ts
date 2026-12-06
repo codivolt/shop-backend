@@ -10,14 +10,16 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, LessThan, Repository } from 'typeorm';
 import * as crypto from 'crypto';
+import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
 import { PermissionsService } from '../permissions/permissions.service';
 import { RegisterDto, AuthResponse } from './dto/auth.dto';
 import { User, UserRole } from '../users/users.entity';
 import { VerificationCode } from './verification-code.entity';
 import { RefreshToken } from './refresh-token.entity';
+import { SmsSendCounter } from './sms-send-counter.entity';
 import { SmsService } from './sms.service';
 import { SendCodeDto, VerifyCodeDto } from './dto/phone-auth.dto';
 import { normalizePhone } from '../../common/utils/phone.util';
@@ -27,6 +29,14 @@ const CODE_TTL_MINUTES = 5;
 const RESEND_COOLDOWN_SECONDS = 60;
 const REFRESH_TOKEN_TTL_DAYS = 30;
 const ACCESS_TOKEN_TTL = '15m';
+const MAX_FAILED_LOGINS = 10;
+const LOCKOUT_MINUTES = 15;
+const SMS_DAILY_LIMIT = 10;
+const PHONE_GENERIC_ERROR = 'شماره موبایل یا رمز عبور اشتباه است';
+// Static bcrypt hash used to spend the same CPU time when the account exists
+// and when it does not, so login cannot be used for phone enumeration.
+const DUMMY_PASSWORD_HASH =
+  '$2b$10$33x7DJWnUZiI2fDN/jNIHOCGXxyEwDayGtvdRxhsa6tKE0AfkSt6W';
 
 @Injectable()
 export class AuthService {
@@ -51,15 +61,9 @@ export class AuthService {
     }
 
     if (registerDto.phone) {
-      const existingPhone = await this.usersService.findByPhone(
-        registerDto.phone,
-      );
-      if (existingPhone) {
-        throw new ConflictException('شماره تماس قبلاً ثبت شده است');
-      }
-      throw new ConflictException(
-        'شماره تماس باید ابتدا تایید شود. لطفاً ابتدا کد تایید درخواست کنید.',
-      );
+      // Identical response whether or not the phone exists: registration must
+      // not reveal which numbers have accounts.
+      throw new ConflictException('ثبت‌نام با این اطلاعات ممکن نیست');
     }
 
     const user = await this.usersService.create(
@@ -77,12 +81,35 @@ export class AuthService {
 
   async validateUserByPhone(phone: string, password: string): Promise<User> {
     const user = await this.usersService.findByPhoneWithPassword(phone);
-    if (!user || !(await user.validatePassword(password))) {
-      throw new UnauthorizedException('شماره موبایل یا رمز عبور اشتباه است');
+    if (!user) {
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+      throw new UnauthorizedException(PHONE_GENERIC_ERROR);
+    }
+
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      throw new UnauthorizedException(PHONE_GENERIC_ERROR);
+    }
+
+    if (!(await user.validatePassword(password))) {
+      const attempts = user.failedLoginAttempts + 1;
+      if (attempts >= MAX_FAILED_LOGINS) {
+        await this.usersService.recordLoginFailure(
+          user.id,
+          0,
+          new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000),
+        );
+      } else {
+        await this.usersService.recordLoginFailure(user.id, attempts, null);
+      }
+      throw new UnauthorizedException(PHONE_GENERIC_ERROR);
     }
 
     if (!user.isActive) {
       throw new UnauthorizedException('حساب کاربری غیرفعال است');
+    }
+
+    if (user.failedLoginAttempts > 0 || user.lockedUntil) {
+      await this.usersService.clearLoginFailures(user.id);
     }
 
     delete (user as Partial<User>).password;
@@ -103,11 +130,49 @@ export class AuthService {
     }
 
     const code = crypto.randomInt(100000, 1000000).toString();
+    const dailyLimit =
+      Number(process.env.SMS_DAILY_LIMIT) > 0
+        ? Number(process.env.SMS_DAILY_LIMIT)
+        : SMS_DAILY_LIMIT;
 
     // The unique `phone` key plus the row lock serialize concurrent sends:
     // only one code row can exist, and cooldown is enforced against it.
     const verificationCodeId = await this.withLockRetry(() =>
       this.dataSource.transaction(async (manager) => {
+        // The send budget is stored separately from the code row so it
+        // survives verification deleting that row.
+        const counterRepository = manager.getRepository(SmsSendCounter);
+        const now = new Date();
+        const counter = await counterRepository.findOne({
+          where: { phone },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!counter) {
+          await counterRepository.save(
+            counterRepository.create({
+              phone,
+              count: 1,
+              windowStartedAt: now,
+            }),
+          );
+        } else {
+          const windowElapsed =
+            now.getTime() - new Date(counter.windowStartedAt).getTime();
+          if (windowElapsed >= 24 * 60 * 60 * 1000) {
+            counter.count = 1;
+            counter.windowStartedAt = now;
+          } else if (counter.count >= dailyLimit) {
+            throw new HttpException(
+              'سقف ارسال روزانه کد تایید برای این شماره پر شده است',
+              HttpStatus.TOO_MANY_REQUESTS,
+            );
+          } else {
+            counter.count += 1;
+          }
+          await counterRepository.save(counter);
+        }
+
         const repository = manager.getRepository(VerificationCode);
         const existing = await repository.findOne({
           where: { phone },
@@ -143,6 +208,14 @@ export class AuthService {
       await this.verificationCodesRepository
         .delete({ id: verificationCodeId })
         .catch(() => undefined);
+      // The SMS never left the server, so give the daily budget back.
+      await this.dataSource
+        .createQueryBuilder()
+        .update(SmsSendCounter)
+        .set({ count: () => 'count - 1' })
+        .where('phone = :phone AND count > 0', { phone })
+        .execute()
+        .catch(() => undefined);
       this.logger.error(
         `ارسال کد تایید به ${phone} ناموفق بود: ${(error as Error).message}`,
       );
@@ -155,9 +228,12 @@ export class AuthService {
       );
     }
 
-    // In development, expose the code so it can be shown in a toast
-    // (useful when SMS delivery is restricted to allow-listed numbers).
-    if (process.env.NODE_ENV !== 'production') {
+    // Exposing the code is an explicit, non-production opt-in: NODE_ENV alone
+    // must never leak OTPs to any client that can reach the endpoint.
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      process.env.OTP_DEBUG === 'true'
+    ) {
       return { message: 'کد تایید ارسال شد', devCode: code };
     }
 
@@ -316,6 +392,11 @@ export class AuthService {
       throw new UnauthorizedException('refresh token نامعتبر است');
     }
 
+    // Expired rows are dead weight; purge them opportunistically.
+    await this.refreshTokensRepository.delete({
+      expiresAt: LessThan(new Date()),
+    });
+
     const refreshTokenEntities = await this.refreshTokensRepository.find({
       where: { tokenPrefix: refreshToken.slice(0, 16) },
     });
@@ -341,11 +422,24 @@ export class AuthService {
       );
     }
 
-    // Consume exactly once: the conditional delete makes concurrent reuse of
-    // the same token a detected replay, which revokes the whole family.
-    const consumed = await this.refreshTokensRepository.delete({
-      id: validEntity.id,
-    });
+    // A valid but already-revoked token is a replay of a rotated token:
+    // revoke the whole family so the attacker and the victim are both logged
+    // out and the victim has to authenticate again.
+    if (validEntity.revokedAt) {
+      await this.revokeAllTokens(validEntity.userId);
+      throw new UnauthorizedException(
+        'توکن تازه‌سازی نامعتبر است. لطفاً مجدداً وارد شوید.',
+      );
+    }
+
+    // Consume exactly once: the conditional update makes concurrent reuse a
+    // detected replay.
+    const consumed = await this.refreshTokensRepository
+      .createQueryBuilder()
+      .update(RefreshToken)
+      .set({ revokedAt: new Date() })
+      .where('id = :id AND revokedAt IS NULL', { id: validEntity.id })
+      .execute();
     if (consumed.affected !== 1) {
       await this.revokeAllTokens(validEntity.userId);
       throw new UnauthorizedException(

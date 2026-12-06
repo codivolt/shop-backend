@@ -36,6 +36,7 @@ import {
 import { DiscountService } from '../discounts/discount.service';
 import { PaymentAccount } from '../payment-accounts/payment-account.entity';
 import { DeliveryMethod } from '../delivery/delivery-method.entity';
+import { User, UserRole } from '../users/users.entity';
 import {
   isDuplicateEntryError,
   isLockError,
@@ -48,6 +49,17 @@ const TERMINAL_ORDER_STATUSES = new Set<OrderStatus>([
 ]);
 
 const DEADLOCK_RETRY_ATTEMPTS = 3;
+const MAX_OPEN_UNPAID_ORDERS = 10;
+const DEFAULT_PAYMENT_DEADLINE_HOURS = 24;
+
+function paymentDeadline(): Date {
+  const configured = Number(process.env.ORDER_PAYMENT_DEADLINE_HOURS);
+  const hours =
+    Number.isFinite(configured) && configured > 0
+      ? configured
+      : DEFAULT_PAYMENT_DEADLINE_HOURS;
+  return new Date(Date.now() + hours * 60 * 60 * 1000);
+}
 
 @Injectable()
 export class OrdersService {
@@ -178,6 +190,21 @@ export class OrdersService {
       throw new NotFoundException('آدرس یافت نشد');
     }
 
+    // Unpaid orders hold stock; without a cap a single account could reserve
+    // the whole catalog indefinitely.
+    const openUnpaidOrders = await manager.count(Order, {
+      where: {
+        userId,
+        status: OrderStatus.PENDING,
+        paymentStatus: PaymentStatus.UNPAID,
+      },
+    });
+    if (openUnpaidOrders >= MAX_OPEN_UNPAID_ORDERS) {
+      throw new BadRequestException(
+        'تعداد سفارش‌های پرداخت‌نشده شما بیش از حد مجاز است؛ ابتدا وضعیت آن‌ها را مشخص کنید',
+      );
+    }
+
     const orderCode = this.generateOrderCode();
     const customerAddress = [
       address.addressLine,
@@ -196,6 +223,9 @@ export class OrdersService {
       customerName: address.recipientName ?? null,
       customerPhone: address.phone ?? null,
       customerAddress: customerAddress || null,
+      // Reserving stock at creation is only safe with an expiry: the
+      // scheduler restores stock if payment never arrives.
+      receiptDeadline: paymentDeadline(),
     });
     const savedOrder = await manager.save(order);
 
@@ -245,22 +275,21 @@ export class OrdersService {
 
     await manager.save(items);
 
-    let deliveryPrice = 0;
-    let deliveryMethodId: string | null = null;
-
-    if (createOrderDto.deliveryMethodId) {
-      const deliveryMethod = await manager.findOne(DeliveryMethod, {
-        where: { id: createOrderDto.deliveryMethodId },
-      });
-      if (!deliveryMethod) {
-        throw new NotFoundException('روش ارسال یافت نشد');
-      }
-      if (!deliveryMethod.isActive) {
-        throw new BadRequestException('روش ارسال انتخاب شده غیرفعال است');
-      }
-      deliveryMethodId = deliveryMethod.id;
-      deliveryPrice = Number(deliveryMethod.price);
+    if (!createOrderDto.deliveryMethodId) {
+      throw new BadRequestException('روش ارسال را انتخاب کنید');
     }
+
+    const deliveryMethod = await manager.findOne(DeliveryMethod, {
+      where: { id: createOrderDto.deliveryMethodId },
+    });
+    if (!deliveryMethod) {
+      throw new NotFoundException('روش ارسال یافت نشد');
+    }
+    if (!deliveryMethod.isActive) {
+      throw new BadRequestException('روش ارسال انتخاب شده غیرفعال است');
+    }
+    const deliveryMethodId = deliveryMethod.id;
+    const deliveryPrice = Number(deliveryMethod.price);
 
     if (createOrderDto.paymentMethod) {
       const paymentAccount = await manager.findOne(PaymentAccount, {
@@ -444,7 +473,11 @@ export class OrdersService {
         } else {
           order.rejectionReason = null;
           order.receiptDeadline = null;
-          await this.approvePendingReceipt(manager, order.id);
+          // Only a PAID transition approves the receipt; refunding must not
+          // leave a previously uploaded receipt marked as approved.
+          if (updatePaymentStatusDto.paymentStatus === PaymentStatus.PAID) {
+            await this.approvePendingReceipt(manager, order.id);
+          }
         }
 
         return manager.save(order);
@@ -512,23 +545,29 @@ export class OrdersService {
           throw new NotFoundException('سفارش یافت نشد');
         }
 
-        if (order.paymentStatus === PaymentStatus.PAID) {
-          throw new BadRequestException('این سفارش قبلاً پرداخت شده است');
+        if (
+          order.paymentStatus === PaymentStatus.PAID ||
+          order.paymentStatus === PaymentStatus.REFUNDED
+        ) {
+          throw new BadRequestException('این سفارش در وضعیت پرداخت نهایی است');
         }
 
         if (
           order.status === OrderStatus.CANCELLED ||
-          order.status === OrderStatus.FAILED
+          order.status === OrderStatus.FAILED ||
+          order.status === OrderStatus.DELIVERED
         ) {
           throw new BadRequestException(
-            'برای سفارش لغو یا منقضی‌شده امکان بارگذاری فیش وجود ندارد',
+            'برای سفارش لغو، منقضی یا تحویل‌شده امکان بارگذاری فیش وجود ندارد',
           );
         }
 
         order.receiptImageUrl = receiptImageUrl;
         order.paymentStatus = PaymentStatus.UNPAID;
         order.rejectionReason = null;
-        order.receiptDeadline = null;
+        // Keep a review window so an unreviewed receipt cannot hold stock
+        // forever.
+        order.receiptDeadline = paymentDeadline();
 
         // A re-upload supersedes any untouched pending receipt; keeping those
         // rows would leave stale PENDING entries that nobody can act on.
@@ -546,6 +585,40 @@ export class OrdersService {
           }),
         );
 
+        return manager.save(order);
+      }),
+    );
+  }
+
+  async cancelByUser(userId: string, id: string): Promise<Order> {
+    return this.withDeadlockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const order = await manager.findOne(Order, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order || order.userId !== userId) {
+          throw new NotFoundException('سفارش یافت نشد');
+        }
+
+        if (
+          order.status !== OrderStatus.PENDING ||
+          order.paymentStatus !== PaymentStatus.UNPAID
+        ) {
+          throw new BadRequestException(
+            'فقط سفارش‌های در انتظار پرداخت قابل لغو هستند',
+          );
+        }
+
+        await this.restoreStock(manager, order.id);
+        await this.discountService.revertUsage(order.id, manager);
+        await manager.delete(ReceiptHistory, {
+          orderId: order.id,
+          status: ReceiptHistoryStatus.PENDING,
+        });
+
+        order.status = OrderStatus.CANCELLED;
+        order.receiptDeadline = null;
         return manager.save(order);
       }),
     );
@@ -658,6 +731,14 @@ export class OrdersService {
           'سفارش در وضعیت نهایی است و قابل تخصیص نیست',
         );
       }
+
+      const courier = await manager.findOne(User, {
+        where: { id: dto.courierId },
+      });
+      if (!courier || courier.role !== UserRole.COURIER || !courier.isActive) {
+        throw new BadRequestException('کوریر انتخاب‌شده معتبر یا فعال نیست');
+      }
+
       order.courierId = dto.courierId;
       return manager.save(order);
     });
