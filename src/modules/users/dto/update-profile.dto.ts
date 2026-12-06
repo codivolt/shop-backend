@@ -47,7 +47,8 @@ export class UpdateProfileDto {
   @IsString()
   @IsOptional()
   @Matches(/^[A-Z0-9]{6,20}$/, {
-    message: 'کد رفرال باید فقط شامل حروف بزرگ انگلیسی و عدد باشد (۶ تا ۲۰ کاراکتر)',
+    message:
+      'کد رفرال باید فقط شامل حروف بزرگ انگلیسی و عدد باشد (۶ تا ۲۰ کاراکتر)',
   })
   referralCode?: string;
 }

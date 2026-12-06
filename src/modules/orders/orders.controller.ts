@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Post,
   Put,
   Delete,
@@ -68,8 +69,15 @@ export class OrdersController {
   async create(
     @CurrentUser() user: User,
     @Body() createOrderDto: CreateOrderDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<Order> {
-    return this.ordersService.create(user.id, createOrderDto);
+    return this.ordersService.create(user.id, {
+      ...createOrderDto,
+      clientRequestId:
+        createOrderDto.clientRequestId?.trim() ||
+        idempotencyKey?.trim() ||
+        undefined,
+    });
   }
 
   @Get()

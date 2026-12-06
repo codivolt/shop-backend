@@ -1,4 +1,15 @@
-import { Controller, Post, Body, UseGuards, Get, HttpCode, HttpStatus, Req, Res, UnauthorizedException } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  UseGuards,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Req,
+  Res,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
   ApiTags,
@@ -16,7 +27,12 @@ import { CurrentUser } from './decorators/current-user.decorator';
 import { User } from '../users/users.entity';
 import { toPublicUser, type PublicUser } from '../users/user.mapper';
 import { SendCodeDto, VerifyCodeDto } from './dto/phone-auth.dto';
-import { REFRESH_COOKIE, parseCookies, setRefreshCookie, clearRefreshCookie } from './cookie.util';
+import {
+  REFRESH_COOKIE,
+  parseCookies,
+  setRefreshCookie,
+  clearRefreshCookie,
+} from './cookie.util';
 
 @ApiTags('احراز هویت')
 @Controller('auth')
@@ -120,7 +136,9 @@ export class AuthController {
     const cookieToken = parseCookies(req.headers.cookie)[REFRESH_COOKIE];
     const token = cookieToken || body?.refresh_token;
     if (!token) {
-      throw new UnauthorizedException('توکن تازه‌سازی نامعتبر یا منقضی شده است');
+      throw new UnauthorizedException(
+        'توکن تازه‌سازی نامعتبر یا منقضی شده است',
+      );
     }
     const result = await this.authService.refreshTokens(token);
     setRefreshCookie(res, result.refresh_token!);

@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import * as crypto from 'crypto';
 import { UsersService } from '../users/users.service';
 import { PermissionsService } from '../permissions/permissions.service';
@@ -21,6 +21,7 @@ import { RefreshToken } from './refresh-token.entity';
 import { SmsService } from './sms.service';
 import { SendCodeDto, VerifyCodeDto } from './dto/phone-auth.dto';
 import { normalizePhone } from '../../common/utils/phone.util';
+import { isLockError } from '../../common/utils/typeorm-error.util';
 
 const CODE_TTL_MINUTES = 5;
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -34,6 +35,7 @@ export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
+    private readonly dataSource: DataSource,
     @InjectRepository(VerificationCode)
     private verificationCodesRepository: Repository<VerificationCode>,
     @InjectRepository(RefreshToken)
@@ -100,38 +102,46 @@ export class AuthService {
       throw new BadRequestException('شماره تلفن نامعتبر است');
     }
 
-    const existing = await this.verificationCodesRepository.findOne({
-      where: { phone },
-    });
-
-    if (existing) {
-      const elapsedSeconds =
-        (Date.now() - new Date(existing.createdAt).getTime()) / 1000;
-      if (elapsedSeconds < RESEND_COOLDOWN_SECONDS) {
-        throw new HttpException(
-          'برای ارسال مجدد کد کمی صبر کنید',
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-      await this.verificationCodesRepository.remove(existing);
-    }
-
     const code = crypto.randomInt(100000, 1000000).toString();
-    const verificationCode = this.verificationCodesRepository.create({
-      phone,
-    });
-    await verificationCode.setCode(code);
-    verificationCode.expiresAt = new Date(
-      Date.now() + CODE_TTL_MINUTES * 60 * 1000,
+
+    // The unique `phone` key plus the row lock serialize concurrent sends:
+    // only one code row can exist, and cooldown is enforced against it.
+    const verificationCodeId = await this.withLockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const repository = manager.getRepository(VerificationCode);
+        const existing = await repository.findOne({
+          where: { phone },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (existing) {
+          const elapsedSeconds =
+            (Date.now() - new Date(existing.createdAt).getTime()) / 1000;
+          if (elapsedSeconds < RESEND_COOLDOWN_SECONDS) {
+            throw new HttpException(
+              'برای ارسال مجدد کد کمی صبر کنید',
+              HttpStatus.TOO_MANY_REQUESTS,
+            );
+          }
+          await repository.remove(existing);
+        }
+
+        const verificationCode = repository.create({ phone });
+        await verificationCode.setCode(code);
+        verificationCode.expiresAt = new Date(
+          Date.now() + CODE_TTL_MINUTES * 60 * 1000,
+        );
+        await repository.save(verificationCode);
+        return verificationCode.id;
+      }),
     );
-    await this.verificationCodesRepository.save(verificationCode);
 
     try {
       await this.smsService.sendCode(phone, code);
     } catch (error) {
       // The code was never delivered, so drop it to allow an immediate retry.
       await this.verificationCodesRepository
-        .remove(verificationCode)
+        .delete({ id: verificationCodeId })
         .catch(() => undefined);
       this.logger.error(
         `ارسال کد تایید به ${phone} ناموفق بود: ${(error as Error).message}`,
@@ -154,34 +164,81 @@ export class AuthService {
     return { message: 'کد تایید ارسال شد' };
   }
 
-  async verifyCode(verifyCodeDto: VerifyCodeDto): Promise<AuthResponse> {
-    const phone = normalizePhone(verifyCodeDto.phone);
-    const verificationCode = await this.verificationCodesRepository.findOne({
-      where: { phone },
-    });
-
-    if (!verificationCode) {
-      throw new UnauthorizedException('کد تایید یافت نشد');
-    }
-
-    if (new Date() > new Date(verificationCode.expiresAt)) {
-      await this.verificationCodesRepository.remove(verificationCode);
-      throw new UnauthorizedException('کد تایید منقضی شده است');
-    }
-
-    if (!(await verificationCode.validateCode(verifyCodeDto.code))) {
-      verificationCode.attempts += 1;
-      if (verificationCode.attempts >= 5) {
-        await this.verificationCodesRepository.remove(verificationCode);
-        throw new UnauthorizedException(
-          'تعداد تلاش‌های ناموفق بیش از حد مجاز است. کد جدید درخواست کنید.',
+  /**
+   * Two first-time sends for the same phone take compatible gap locks and
+   * then both try to insert, which InnoDB may report as a deadlock. Retrying
+   * keeps that race from surfacing as a 500.
+   */
+  private async withLockRetry<T>(work: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work();
+      } catch (error) {
+        if (!isLockError(error) || attempt >= 3) {
+          throw error;
+        }
+        await new Promise((resolve) =>
+          setTimeout(resolve, 20 * attempt + Math.floor(Math.random() * 40)),
         );
       }
-      await this.verificationCodesRepository.save(verificationCode);
+    }
+  }
+
+  async verifyCode(verifyCodeDto: VerifyCodeDto): Promise<AuthResponse> {
+    const phone = normalizePhone(verifyCodeDto.phone);
+
+    type VerifyOutcome =
+      'ok' | 'missing' | 'expired' | 'too-many-attempts' | 'invalid';
+
+    // Attempts are mutated under the row lock so parallel guesses cannot
+    // bypass the five-attempt limit. The transaction commits either way; the
+    // error is thrown after commit so the attempt/removal is persisted.
+    const outcome = await this.dataSource.transaction<VerifyOutcome>(
+      async (manager) => {
+        const repository = manager.getRepository(VerificationCode);
+        const verificationCode = await repository.findOne({
+          where: { phone },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!verificationCode) {
+          return 'missing';
+        }
+
+        if (new Date() > new Date(verificationCode.expiresAt)) {
+          await repository.remove(verificationCode);
+          return 'expired';
+        }
+
+        if (!(await verificationCode.validateCode(verifyCodeDto.code))) {
+          verificationCode.attempts += 1;
+          if (verificationCode.attempts >= 5) {
+            await repository.remove(verificationCode);
+            return 'too-many-attempts';
+          }
+          await repository.save(verificationCode);
+          return 'invalid';
+        }
+
+        await repository.remove(verificationCode);
+        return 'ok';
+      },
+    );
+
+    if (outcome === 'missing') {
+      throw new UnauthorizedException('کد تایید یافت نشد');
+    }
+    if (outcome === 'expired') {
+      throw new UnauthorizedException('کد تایید منقضی شده است');
+    }
+    if (outcome === 'too-many-attempts') {
+      throw new UnauthorizedException(
+        'تعداد تلاش‌های ناموفق بیش از حد مجاز است. کد جدید درخواست کنید.',
+      );
+    }
+    if (outcome === 'invalid') {
       throw new UnauthorizedException('کد تایید اشتباه است');
     }
-
-    await this.verificationCodesRepository.remove(verificationCode);
 
     let user = await this.usersService.findByPhone(phone);
     if (!user) {
@@ -266,10 +323,8 @@ export class AuthService {
     let validEntity: RefreshToken | null = null;
     for (const entity of refreshTokenEntities) {
       if (await entity.validateToken(refreshToken)) {
-        if (!entity.isExpired()) {
-          validEntity = entity;
-          break;
-        }
+        validEntity = entity;
+        break;
       }
     }
 
@@ -279,13 +334,29 @@ export class AuthService {
       );
     }
 
+    if (validEntity.isExpired()) {
+      await this.refreshTokensRepository.delete({ id: validEntity.id });
+      throw new UnauthorizedException(
+        'توکن تازه‌سازی نامعتبر یا منقضی شده است',
+      );
+    }
+
+    // Consume exactly once: the conditional delete makes concurrent reuse of
+    // the same token a detected replay, which revokes the whole family.
+    const consumed = await this.refreshTokensRepository.delete({
+      id: validEntity.id,
+    });
+    if (consumed.affected !== 1) {
+      await this.revokeAllTokens(validEntity.userId);
+      throw new UnauthorizedException(
+        'توکن تازه‌سازی نامعتبر است. لطفاً مجدداً وارد شوید.',
+      );
+    }
+
     const user = await this.usersService.findById(validEntity.userId);
     if (!user || !user.isActive) {
       throw new UnauthorizedException('کاربر یافت نشد یا غیرفعال است');
     }
-
-    // Remove the used refresh token
-    await this.refreshTokensRepository.remove(validEntity);
 
     return this.generateToken(user);
   }

@@ -13,7 +13,11 @@ export class AddOrderDiscount1700000000005 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE \`orders\` DROP COLUMN \`discountAmount\``);
-    await queryRunner.query(`ALTER TABLE \`orders\` DROP COLUMN \`discountCode\``);
+    await queryRunner.query(
+      `ALTER TABLE \`orders\` DROP COLUMN \`discountAmount\``,
+    );
+    await queryRunner.query(
+      `ALTER TABLE \`orders\` DROP COLUMN \`discountCode\``,
+    );
   }
 }

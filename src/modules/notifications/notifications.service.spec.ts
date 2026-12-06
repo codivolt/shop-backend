@@ -20,7 +20,9 @@ describe('NotificationsService', () => {
   it('create persists a notification', async () => {
     repo.create.mockReturnValue({ id: 'n1' });
     repo.save.mockResolvedValue({ id: 'n1' });
-    await expect(service.create({ title: 'hi' } as any)).resolves.toEqual({ id: 'n1' });
+    await expect(service.create({ title: 'hi' } as any)).resolves.toEqual({
+      id: 'n1',
+    });
     expect(repo.save).toHaveBeenCalled();
   });
 });

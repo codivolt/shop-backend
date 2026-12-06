@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
+import { Brackets, DataSource, Repository, SelectQueryBuilder } from 'typeorm';
 import { Product } from './product.entity';
 import { ProductImage } from './product-image.entity';
 import { ProductAttributeValue } from './product-attribute-value.entity';
@@ -16,6 +16,7 @@ import {
   resolvePagination,
 } from '../../common/utils/pagination.util';
 import { slugify } from '../../common/utils/slug.util';
+import { isDuplicateEntryError } from '../../common/utils/typeorm-error.util';
 import { CategoriesService } from '../categories/categories.service';
 import { BrandsService } from '../brands/brands.service';
 
@@ -30,6 +31,7 @@ export class ProductsService {
     private readonly productAttributesRepository: Repository<ProductAttributeValue>,
     private readonly categoriesService: CategoriesService,
     private readonly brandsService: BrandsService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async create(createProductDto: CreateProductDto): Promise<Product> {
@@ -111,36 +113,59 @@ export class ProductsService {
     id: string,
     updateProductDto: UpdateProductDto,
   ): Promise<Product> {
-    const product = await this.findOne(id);
+    // The row lock serializes an absolute stock edit with order reservations
+    // (which lock the same row); without it both could interleave and one
+    // write would silently discard the other.
+    await this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(Product);
+      const product = await repository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
 
-    if (
-      updateProductDto.categoryId !== undefined ||
-      updateProductDto.brandId !== undefined
-    ) {
-      await this.assertRelationsExist(
-        updateProductDto.categoryId ?? product.categoryId,
-        updateProductDto.brandId ?? product.brandId ?? undefined,
-      );
-    }
+      if (!product) {
+        throw new NotFoundException('محصول یافت نشد');
+      }
 
-    if (updateProductDto.slug !== undefined) {
-      const slug = slugify(
-        updateProductDto.slug.trim()
-          ? updateProductDto.slug
-          : (updateProductDto.name ?? product.name),
-      );
-      await this.assertSlugAvailable(slug, id);
-      product.slug = slug;
-    }
+      if (
+        updateProductDto.categoryId !== undefined ||
+        updateProductDto.brandId !== undefined
+      ) {
+        await this.assertRelationsExist(
+          updateProductDto.categoryId ?? product.categoryId,
+          updateProductDto.brandId ?? product.brandId ?? undefined,
+        );
+      }
 
-    if (updateProductDto.sku !== undefined) {
-      await this.assertSkuAvailable(updateProductDto.sku, id);
-    }
+      // Column-scoped update: saving the whole entity after a plain read would
+      // write back a stale `stock` value and undo concurrent order reservations.
+      const payload: Record<string, unknown> = {};
 
-    const { slug: _slug, ...rest } = updateProductDto;
-    this.productsRepository.merge(product, rest);
+      if (updateProductDto.slug !== undefined) {
+        const slug = slugify(
+          updateProductDto.slug.trim()
+            ? updateProductDto.slug
+            : (updateProductDto.name ?? product.name),
+        );
+        await this.assertSlugAvailable(slug, id);
+        payload.slug = slug;
+      }
 
-    return this.productsRepository.save(product);
+      if (updateProductDto.sku !== undefined) {
+        await this.assertSkuAvailable(updateProductDto.sku, id);
+      }
+
+      for (const [key, value] of Object.entries(updateProductDto)) {
+        if (key === 'slug' || value === undefined) continue;
+        payload[key] = value;
+      }
+
+      if (Object.keys(payload).length > 0) {
+        await repository.update(id, payload);
+      }
+    });
+
+    return this.findOne(id);
   }
 
   async remove(id: string): Promise<void> {
@@ -218,7 +243,21 @@ export class ProductsService {
       value,
     });
 
-    return this.productAttributesRepository.save(attribute);
+    try {
+      return await this.productAttributesRepository.save(attribute);
+    } catch (error) {
+      if (isDuplicateEntryError(error)) {
+        await this.productAttributesRepository.update(
+          { productId, attributeId },
+          { value },
+        );
+        const saved = await this.productAttributesRepository.findOne({
+          where: { productId, attributeId },
+        });
+        if (saved) return saved;
+      }
+      throw error;
+    }
   }
 
   async removeAttribute(productId: string, attributeId: string): Promise<void> {

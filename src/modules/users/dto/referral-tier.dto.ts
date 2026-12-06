@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsOptional, Min, Max, IsString, MaxLength } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  Min,
+  Max,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateReferralTierDto {
   @ApiProperty({ example: 10, description: 'حداقل تعداد رفرال برای این سطح' })
@@ -14,7 +21,10 @@ export class CreateReferralTierDto {
   @Max(100)
   discountPercent?: number;
 
-  @ApiPropertyOptional({ example: 50000, description: 'مبلغ تخفیف ثابت (تومان)' })
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'مبلغ تخفیف ثابت (تومان)',
+  })
   @IsInt()
   @IsOptional()
   @Min(0)
@@ -38,7 +48,10 @@ export class CreateReferralTierDto {
 }
 
 export class UpdateReferralTierDto {
-  @ApiPropertyOptional({ example: 10, description: 'حداقل تعداد رفرال برای این سطح' })
+  @ApiPropertyOptional({
+    example: 10,
+    description: 'حداقل تعداد رفرال برای این سطح',
+  })
   @IsInt()
   @IsOptional()
   @Min(1)
@@ -51,7 +64,10 @@ export class UpdateReferralTierDto {
   @Max(100)
   discountPercent?: number;
 
-  @ApiPropertyOptional({ example: 50000, description: 'مبلغ تخفیف ثابت (تومان)' })
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'مبلغ تخفیف ثابت (تومان)',
+  })
   @IsInt()
   @IsOptional()
   @Min(0)

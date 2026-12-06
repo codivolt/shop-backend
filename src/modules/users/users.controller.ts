@@ -15,7 +15,10 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
-import { CreateReferralTierDto, UpdateReferralTierDto } from './dto/referral-tier.dto';
+import {
+  CreateReferralTierDto,
+  UpdateReferralTierDto,
+} from './dto/referral-tier.dto';
 import {
   ApiTags,
   ApiOperation,
@@ -41,7 +44,11 @@ import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { PERMISSIONS } from '../auth/constants';
-import { validateImageFile, processAndSaveImage, MAX_FILE_SIZE } from '../../common/utils/secure-upload.util';
+import {
+  validateImageFile,
+  processAndSaveImage,
+  MAX_FILE_SIZE,
+} from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
 import { toPublicUser, type PublicUser } from './user.mapper';
 
@@ -112,7 +119,10 @@ export class UsersController {
     },
   })
   @ApiResponse({ status: 200, description: 'کد رفرال اعمال شد' })
-  @ApiResponse({ status: 400, description: 'کد رفرال معتبر نیست یا قبلاً ثبت شده است' })
+  @ApiResponse({
+    status: 400,
+    description: 'کد رفرال معتبر نیست یا قبلاً ثبت شده است',
+  })
   @UseGuards(JwtAuthGuard)
   async applyReferral(
     @CurrentUser() user: User,
@@ -134,7 +144,9 @@ export class UsersController {
     },
   })
   @UseGuards(JwtAuthGuard)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }),
+  )
   async uploadAvatar(
     @CurrentUser() user: User,
     @UploadedFile() file?: Express.Multer.File,
@@ -145,7 +157,10 @@ export class UsersController {
 
     validateImageFile(file);
 
-    const filename = await processAndSaveImage(file, 'avatars', this.storage, { width: 512, height: 512 });
+    const filename = await processAndSaveImage(file, 'avatars', this.storage, {
+      width: 512,
+      height: 512,
+    });
 
     return toPublicUser(
       await this.usersService.updateProfile(user.id, {
@@ -191,7 +206,7 @@ export class UsersController {
     const result = await this.addressesService.findAllByUser(id, {
       page: 1,
       limit: 50,
-    } as any);
+    });
     return result.data;
   }
 
@@ -256,7 +271,11 @@ export class UsersController {
   // Referral Tiers
   @Get('referral/tiers')
   @ApiOperation({ summary: 'لیست سطوح رفرال (فقط ادمین)' })
-  @ApiResponse({ status: 200, description: 'لیست سطوح رفرال', type: [ReferralTier] })
+  @ApiResponse({
+    status: 200,
+    description: 'لیست سطوح رفرال',
+    type: [ReferralTier],
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_VIEW)
@@ -267,11 +286,17 @@ export class UsersController {
   @Post('referral/tiers')
   @ApiOperation({ summary: 'ایجاد سطح رفرال (فقط ادمین)' })
   @ApiBody({ type: CreateReferralTierDto })
-  @ApiResponse({ status: 201, description: 'سطح رفرال ایجاد شد', type: ReferralTier })
+  @ApiResponse({
+    status: 201,
+    description: 'سطح رفرال ایجاد شد',
+    type: ReferralTier,
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_CREATE)
-  async createReferralTier(@Body() dto: CreateReferralTierDto): Promise<ReferralTier> {
+  async createReferralTier(
+    @Body() dto: CreateReferralTierDto,
+  ): Promise<ReferralTier> {
     return this.usersService.createReferralTier(dto);
   }
 
@@ -279,11 +304,18 @@ export class UsersController {
   @ApiOperation({ summary: 'ویرایش سطح رفرال (فقط ادمین)' })
   @ApiParam({ name: 'id', description: 'شناسه سطح رفرال' })
   @ApiBody({ type: UpdateReferralTierDto })
-  @ApiResponse({ status: 200, description: 'سطح رفرال بروزرسانی شد', type: ReferralTier })
+  @ApiResponse({
+    status: 200,
+    description: 'سطح رفرال بروزرسانی شد',
+    type: ReferralTier,
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_UPDATE)
-  async updateReferralTier(@Param('id') id: string, @Body() dto: UpdateReferralTierDto): Promise<ReferralTier> {
+  async updateReferralTier(
+    @Param('id') id: string,
+    @Body() dto: UpdateReferralTierDto,
+  ): Promise<ReferralTier> {
     return this.usersService.updateReferralTier(id, dto);
   }
 
@@ -294,7 +326,9 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_DELETE)
-  async deleteReferralTier(@Param('id') id: string): Promise<{ message: string }> {
+  async deleteReferralTier(
+    @Param('id') id: string,
+  ): Promise<{ message: string }> {
     await this.usersService.deleteReferralTier(id);
     return { message: 'سطح رفرال با موفقیت حذف شد' };
   }

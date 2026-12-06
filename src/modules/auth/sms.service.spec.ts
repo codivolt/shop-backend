@@ -42,10 +42,10 @@ describe('FarapayamakSmsService', () => {
   });
 
   it('sends the code to the normalized number', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(
-      jsonResponse({ RetStatus: '1', Value: '12345' }),
-    );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ RetStatus: '1', Value: '12345' }));
+    globalThis.fetch = fetchMock;
 
     const service = new FarapayamakSmsService(
       configWith({
@@ -75,7 +75,7 @@ describe('FarapayamakSmsService', () => {
       .fn()
       .mockResolvedValue(
         jsonResponse({ RetStatus: 0, StrRetStatus: 'اعتبار کافی نیست' }),
-      ) as unknown as typeof fetch;
+      );
 
     const service = new FarapayamakSmsService(
       configWith({
@@ -91,15 +91,13 @@ describe('FarapayamakSmsService', () => {
   });
 
   it('treats an HTTP 200 with an error status as a failure', async () => {
-    globalThis.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        jsonResponse({
-          Value: '-110',
-          RetStatus: 35,
-          StrRetStatus: 'InvalidData',
-        }),
-      ) as unknown as typeof fetch;
+    globalThis.fetch = jest.fn().mockResolvedValue(
+      jsonResponse({
+        Value: '-110',
+        RetStatus: 35,
+        StrRetStatus: 'InvalidData',
+      }),
+    );
 
     const service = new FarapayamakSmsService(
       configWith({
@@ -120,7 +118,7 @@ describe('FarapayamakSmsService', () => {
       .fn()
       .mockResolvedValue(
         jsonResponse({ RetStatus: 9, Value: '-1', StrRetStatus: 'Failed' }),
-      ) as unknown as typeof fetch;
+      );
 
     const service = new FarapayamakSmsService(
       configWith({
@@ -147,7 +145,7 @@ describe('FarapayamakSmsService', () => {
     const fetchMock = jest
       .fn()
       .mockResolvedValue(jsonResponse({ RetStatus: 1, Value: '999' }));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    globalThis.fetch = fetchMock;
 
     const service = new FarapayamakSmsService(
       configWith({

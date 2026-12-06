@@ -13,8 +13,7 @@ type FarapayamakResponse = {
   StrRetStatus?: string;
 };
 
-const SEND_SMS_ENDPOINT =
-  'https://rest.payamak-panel.com/api/SendSMS/SendSMS';
+const SEND_SMS_ENDPOINT = 'https://rest.payamak-panel.com/api/SendSMS/SendSMS';
 const PATTERN_ENDPOINT =
   'https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber';
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -106,12 +105,15 @@ export class FarapayamakSmsService extends SmsService {
 
     let response: Response;
     try {
-      response = await fetch(usePattern ? PATTERN_ENDPOINT : SEND_SMS_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
+      response = await fetch(
+        usePattern ? PATTERN_ENDPOINT : SEND_SMS_ENDPOINT,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
     } catch (error) {
       this.logger.error(
         `ارتباط با فراپیامک برقرار نشد: ${(error as Error).message}`,
@@ -152,9 +154,7 @@ export class FarapayamakSmsService extends SmsService {
       this.logger.error(
         `فراپیامک پیامک را نپذیرفت (RetStatus=${data.RetStatus}, Value=${value}): ${reason}`,
       );
-      throw new ServiceUnavailableException(
-        `ارسال پیامک انجام نشد: ${reason}`,
-      );
+      throw new ServiceUnavailableException(`ارسال پیامک انجام نشد: ${reason}`);
     }
 
     this.logger.log(`کد تایید پیامک شد به ${this.maskPhone(to)}`);

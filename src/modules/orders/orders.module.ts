@@ -5,6 +5,7 @@ import { OrdersController } from './orders.controller';
 import { Order } from './order.entity';
 import { OrderItem } from './order-item.entity';
 import { ReceiptHistory } from './receipt-history.entity';
+import { ReceiptExpiryScheduler } from './receipt-expiry.scheduler';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { DiscountModule } from '../discounts/discount.module';
 import { PaymentAccount } from '../payment-accounts/payment-account.entity';
@@ -20,7 +21,7 @@ import { PaymentAccount } from '../payment-accounts/payment-account.entity';
     NotificationsModule,
     DiscountModule,
   ],
-  providers: [OrdersService],
+  providers: [OrdersService, ReceiptExpiryScheduler],
   controllers: [OrdersController],
   exports: [OrdersService],
 })

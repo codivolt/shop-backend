@@ -33,7 +33,10 @@ export class CreateCategoryDto {
   @IsOptional()
   isActive?: boolean;
 
-  @ApiPropertyOptional({ example: '/uploads/categories/image.jpg', description: 'لینک تصویر دسته‌بندی' })
+  @ApiPropertyOptional({
+    example: '/uploads/categories/image.jpg',
+    description: 'لینک تصویر دسته‌بندی',
+  })
   @IsString()
   @IsOptional()
   imageUrl?: string;

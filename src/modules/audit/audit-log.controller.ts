@@ -1,9 +1,5 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuditLogService, type AuditLogQuery } from './audit-log.service';
 import { AuditLog } from './audit-log.entity';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';

@@ -64,7 +64,10 @@ export class ReceiptHistory {
   @Column({ type: 'timestamp', nullable: true })
   reviewedAt: Date | null;
 
-  @ApiProperty({ example: '2024-01-01T00:00:00Z', description: 'تاریخ بارگذاری' })
+  @ApiProperty({
+    example: '2024-01-01T00:00:00Z',
+    description: 'تاریخ بارگذاری',
+  })
   @CreateDateColumn()
   createdAt: Date;
 

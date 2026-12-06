@@ -25,7 +25,9 @@ const REFERRAL_CODE_LENGTH = 8;
 function generateReferralCode(): string {
   let code = '';
   for (let i = 0; i < REFERRAL_CODE_LENGTH; i++) {
-    code += REFERRAL_CODE_CHARS.charAt(Math.floor(Math.random() * REFERRAL_CODE_CHARS.length));
+    code += REFERRAL_CODE_CHARS.charAt(
+      Math.floor(Math.random() * REFERRAL_CODE_CHARS.length),
+    );
   }
   return code;
 }
@@ -118,7 +120,9 @@ export class User {
   @Column({ type: 'char', length: 36, nullable: true })
   referredBy: string | null;
 
-  @ApiPropertyOptional({ description: 'کاربرانی که با کد رفرال این کاربر ثبت‌نام کرده‌اند' })
+  @ApiPropertyOptional({
+    description: 'کاربرانی که با کد رفرال این کاربر ثبت‌نام کرده‌اند',
+  })
   referredUsers: User[];
 
   @ApiProperty({ example: '2024-01-01T00:00:00Z', description: 'تاریخ ایجاد' })

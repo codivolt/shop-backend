@@ -27,4 +27,9 @@ export class NotificationsService {
   async unreadCount() {
     return this.repo.count({ where: { read: false } });
   }
+
+  async markAllRead(): Promise<{ updated: number }> {
+    const result = await this.repo.update({ read: false }, { read: true });
+    return { updated: result.affected ?? 0 };
+  }
 }

@@ -10,7 +10,9 @@ export const databaseConfig = (
     // In production, require explicit config and disable synchronize
     const sync = configService.get<string>('DB_SYNC', 'false') === 'true';
     if (sync) {
-      throw new Error('DB_SYNC must be false in production. Use migrations instead.');
+      throw new Error(
+        'DB_SYNC must be false in production. Use migrations instead.',
+      );
     }
   }
 
@@ -23,7 +25,10 @@ export const databaseConfig = (
     database: configService.get<string>('DB_DATABASE', 'shop_db'),
     entities: [__dirname + '/../modules/**/*.entity{.ts,.js}'],
     migrations: [__dirname + '/../migrations/*{.ts,.js}'],
-    synchronize: !isProduction && configService.get<string>('DB_SYNC', 'true') === 'true',
+    // Schema changes are managed by migrations; synchronize must be opted into
+    // explicitly (DB_SYNC=true) or it silently drifts away from them.
+    synchronize:
+      !isProduction && configService.get<string>('DB_SYNC', 'false') === 'true',
     logging: configService.get<string>('DB_LOGGING', 'false') === 'true',
     charset: 'utf8mb4',
     timezone: '+00:00',

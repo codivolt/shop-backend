@@ -44,7 +44,9 @@ export class AddSecurityColumns1700000000000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP INDEX \`IDX_refresh_tokens_userId\` ON \`refresh_tokens\``);
+    await queryRunner.query(
+      `DROP INDEX \`IDX_refresh_tokens_userId\` ON \`refresh_tokens\``,
+    );
     await queryRunner.query(`DROP TABLE \`refresh_tokens\``);
     await queryRunner.query(`
       ALTER TABLE \`verification_codes\` 

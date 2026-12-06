@@ -146,7 +146,9 @@ export class DashboardService {
     to.setUTCHours(23, 59, 59, 999);
 
     if (from.getTime() > to.getTime()) {
-      throw new BadRequestException('بازه تاریخ نامعتبر است: شروع بعد از پایان است');
+      throw new BadRequestException(
+        'بازه تاریخ نامعتبر است: شروع بعد از پایان است',
+      );
     }
 
     const rangeDays = Math.ceil((to.getTime() - from.getTime()) / DAY_MS);
@@ -162,7 +164,12 @@ export class DashboardService {
   ): Promise<BestSellingProduct[]> {
     const aggregated = new Map<
       string,
-      { productId: string | null; name: string; quantitySold: number; revenue: number }
+      {
+        productId: string | null;
+        name: string;
+        quantitySold: number;
+        revenue: number;
+      }
     >();
 
     for (const order of paidOrders) {
@@ -194,7 +201,9 @@ export class DashboardService {
     const products = productIds.length
       ? await this.productsRepository.find({ where: { id: In(productIds) } })
       : [];
-    const productById = new Map(products.map((product) => [product.id, product]));
+    const productById = new Map(
+      products.map((product) => [product.id, product]),
+    );
 
     return sorted.map((entry) => {
       const product = entry.productId

@@ -16,6 +16,7 @@ import {
 } from './dto/permission.dto';
 import { Permission } from './permission.entity';
 import { RolePermission } from './role-permission.entity';
+import { isDuplicateEntryError } from '../../common/utils/typeorm-error.util';
 
 const DEFAULT_PERMISSIONS = [
   {
@@ -150,9 +151,15 @@ const DEFAULT_PERMISSIONS = [
   },
 ];
 
+const ROLE_PERMISSIONS_TTL_MS = 30 * 1000;
+
 @Injectable()
 export class PermissionsService implements OnModuleInit {
   private readonly logger = new Logger(PermissionsService.name);
+  private rolePermissionsCache: {
+    data: Record<string, string[]>;
+    at: number;
+  } | null = null;
 
   constructor(
     @InjectRepository(Permission)
@@ -181,8 +188,13 @@ export class PermissionsService implements OnModuleInit {
         }
 
         if (toCreate.length > 0) {
-          await manager.save(Permission, toCreate);
-          this.logger.log(`${toCreate.length} مجاز جدید ایجاد شد`);
+          try {
+            await manager.save(Permission, toCreate);
+            this.logger.log(`${toCreate.length} مجاز جدید ایجاد شد`);
+          } catch (error) {
+            // Another instance booted at the same time and won the unique key.
+            if (!isDuplicateEntryError(error)) throw error;
+          }
         }
 
         const allPermissions = await manager.find(Permission);
@@ -209,10 +221,14 @@ export class PermissionsService implements OnModuleInit {
         }
 
         if (rows.length > 0) {
-          await manager.save(RolePermission, rows);
-          this.logger.log(
-            `${rows.length} مجاز به نقش‌های admin و super_admin تخصیص یافت`,
-          );
+          try {
+            await manager.save(RolePermission, rows);
+            this.logger.log(
+              `${rows.length} مجاز به نقش‌های admin و super_admin تخصیص یافت`,
+            );
+          } catch (error) {
+            if (!isDuplicateEntryError(error)) throw error;
+          }
         }
 
         this.logger.log(
@@ -269,6 +285,15 @@ export class PermissionsService implements OnModuleInit {
   }
 
   async getRolePermissions(): Promise<Record<string, string[]>> {
+    // Needed on every authenticated request (JwtStrategy); a short TTL keeps
+    // that to one query per request instead of two.
+    if (
+      this.rolePermissionsCache &&
+      Date.now() - this.rolePermissionsCache.at < ROLE_PERMISSIONS_TTL_MS
+    ) {
+      return this.rolePermissionsCache.data;
+    }
+
     const rows = await this.rolePermissionsRepository.find({
       relations: { permission: true },
     });
@@ -288,6 +313,7 @@ export class PermissionsService implements OnModuleInit {
       result[role] = Array.from(new Set(result[role])).sort();
     }
 
+    this.rolePermissionsCache = { data: result, at: Date.now() };
     return result;
   }
 
@@ -327,6 +353,7 @@ export class PermissionsService implements OnModuleInit {
       },
     );
 
+    this.rolePermissionsCache = null;
     return this.getRolePermissions();
   }
 }

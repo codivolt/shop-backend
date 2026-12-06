@@ -21,6 +21,7 @@ const FOREIGN_KEY_VIOLATIONS = new Set([
   'ER_NO_REFERENCED_ROW',
   'ER_ROW_IS_REFERENCED',
 ]);
+const LOCK_CONFLICTS = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
 
 /**
  * Translates raw MySQL constraint errors into meaningful HTTP responses so
@@ -42,6 +43,15 @@ export class DatabaseExceptionFilter implements ExceptionFilter {
       response.status(HttpStatus.CONFLICT).json({
         statusCode: HttpStatus.CONFLICT,
         message: 'این مقدار قبلاً ثبت شده است',
+        error: 'Conflict',
+      });
+      return;
+    }
+
+    if (driverError?.code && LOCK_CONFLICTS.has(driverError.code)) {
+      response.status(HttpStatus.CONFLICT).json({
+        statusCode: HttpStatus.CONFLICT,
+        message: 'درخواست همزمان با عملیات دیگری بود؛ لطفاً دوباره تلاش کنید',
         error: 'Conflict',
       });
       return;

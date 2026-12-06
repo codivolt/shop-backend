@@ -6,12 +6,17 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import { Product } from '../products/product.entity';
 import { CategoryAttribute } from '../categories/category-attribute.entity';
 
 @Entity('product_attribute_values')
+@Unique('UQ_product_attribute_values_product_attribute', [
+  'productId',
+  'attributeId',
+])
 export class ProductAttributeValue {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

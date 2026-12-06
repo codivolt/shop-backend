@@ -33,7 +33,11 @@ export class DiscountCode {
   @Column({ type: 'text', nullable: true })
   description?: string;
 
-  @ApiProperty({ enum: DiscountType, example: 'percent', description: 'نوع تخفیف' })
+  @ApiProperty({
+    enum: DiscountType,
+    example: 'percent',
+    description: 'نوع تخفیف',
+  })
   @Column({
     type: 'enum',
     enum: DiscountType,
@@ -44,19 +48,31 @@ export class DiscountCode {
   @Column({ type: 'int' })
   value: number;
 
-  @ApiPropertyOptional({ example: 50000, description: 'حداقل مبلغ سفارش برای اعمال (تومان)' })
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'حداقل مبلغ سفارش برای اعمال (تومان)',
+  })
   @Column({ type: 'bigint', nullable: true })
   minOrderAmount?: number;
 
-  @ApiPropertyOptional({ example: 100000, description: 'حداکثر مبلغ تخفیف (برای درصدی) (تومان)' })
+  @ApiPropertyOptional({
+    example: 100000,
+    description: 'حداکثر مبلغ تخفیف (برای درصدی) (تومان)',
+  })
   @Column({ type: 'bigint', nullable: true })
   maxDiscountAmount?: number;
 
-  @ApiPropertyOptional({ example: 100, description: 'محدودیت تعداد استفاده کل' })
+  @ApiPropertyOptional({
+    example: 100,
+    description: 'محدودیت تعداد استفاده کل',
+  })
   @Column({ type: 'int', nullable: true })
   usageLimit?: number;
 
-  @ApiPropertyOptional({ example: 1, description: 'محدودیت استفاده برای هر کاربر' })
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'محدودیت استفاده برای هر کاربر',
+  })
   @Column({ type: 'int', default: 1 })
   usageLimitPerUser: number;
 
@@ -64,11 +80,18 @@ export class DiscountCode {
   @Column({ type: 'int', default: 0 })
   usedCount: number;
 
-  @ApiPropertyOptional({ example: '2024-12-31T23:59:59Z', description: 'تاریخ انقضا' })
+  @ApiPropertyOptional({
+    example: '2024-12-31T23:59:59Z',
+    description: 'تاریخ انقضا',
+  })
   @Column({ type: 'datetime', nullable: true })
   expiresAt?: Date;
 
-  @ApiProperty({ enum: DiscountStatus, example: 'active', description: 'وضعیت' })
+  @ApiProperty({
+    enum: DiscountStatus,
+    example: 'active',
+    description: 'وضعیت',
+  })
   @Column({
     type: 'enum',
     enum: DiscountStatus,

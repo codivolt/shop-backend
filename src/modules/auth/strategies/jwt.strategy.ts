@@ -33,7 +33,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     if (user.tokenVersion !== payload.tokenVersion) {
-      throw new UnauthorizedException('توکن منقضی شده است. لطفاً مجدداً وارد شوید.');
+      throw new UnauthorizedException(
+        'توکن منقضی شده است. لطفاً مجدداً وارد شوید.',
+      );
     }
 
     const userKeys = (user.permissions || []).map((p) => p.permission.key);

@@ -81,6 +81,16 @@ export class CreateOrderDto {
   @MaxLength(50)
   discountCode?: string;
 
+  @ApiPropertyOptional({
+    example: '6f1c2f3a-9b9e-4b6f-9a5d-2c3d4e5f6a7b',
+    description:
+      'کلید یکتای درخواست برای جلوگیری از ثبت سفارش تکراری (از هدر Idempotency-Key هم پذیرفته می‌شود)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  clientRequestId?: string;
+
   @ApiProperty({
     example: [
       {

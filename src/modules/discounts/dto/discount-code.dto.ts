@@ -18,7 +18,9 @@ export class CreateDiscountCodeDto {
   @ApiProperty({ example: 'SAVE20', description: 'کد تخفیف (حروف بزرگ و عدد)' })
   @IsString()
   @MaxLength(50)
-  @Matches(/^[A-Z0-9]+$/, { message: 'کد تخفیف باید فقط شامل حروف بزرگ انگلیسی و عدد باشد' })
+  @Matches(/^[A-Z0-9]+$/, {
+    message: 'کد تخفیف باید فقط شامل حروف بزرگ انگلیسی و عدد باشد',
+  })
   code: string;
 
   @ApiPropertyOptional({ example: 'تخفیف ویژه بهار', description: 'توضیحات' })
@@ -27,7 +29,11 @@ export class CreateDiscountCodeDto {
   @MaxLength(500)
   description?: string;
 
-  @ApiProperty({ enum: DiscountType, example: 'percent', description: 'نوع تخفیف' })
+  @ApiProperty({
+    enum: DiscountType,
+    example: 'percent',
+    description: 'نوع تخفیف',
+  })
   @IsEnum(DiscountType)
   type: DiscountType;
 
@@ -36,31 +42,46 @@ export class CreateDiscountCodeDto {
   @Min(1)
   value: number;
 
-  @ApiPropertyOptional({ example: 50000, description: 'حداقل مبلغ سفارش (تومان)' })
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'حداقل مبلغ سفارش (تومان)',
+  })
   @IsInt()
   @IsOptional()
   @Min(0)
   minOrderAmount?: number;
 
-  @ApiPropertyOptional({ example: 100000, description: 'حداکثر مبلغ تخفیف برای نوع درصدی (تومان)' })
+  @ApiPropertyOptional({
+    example: 100000,
+    description: 'حداکثر مبلغ تخفیف برای نوع درصدی (تومان)',
+  })
   @IsInt()
   @IsOptional()
   @Min(0)
   maxDiscountAmount?: number;
 
-  @ApiPropertyOptional({ example: 100, description: 'محدودیت تعداد استفاده کل' })
+  @ApiPropertyOptional({
+    example: 100,
+    description: 'محدودیت تعداد استفاده کل',
+  })
   @IsInt()
   @IsOptional()
   @Min(1)
   usageLimit?: number;
 
-  @ApiPropertyOptional({ example: 1, description: 'محدودیت استفاده برای هر کاربر' })
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'محدودیت استفاده برای هر کاربر',
+  })
   @IsInt()
   @IsOptional()
   @Min(1)
   usageLimitPerUser?: number;
 
-  @ApiPropertyOptional({ example: '2024-12-31T23:59:59Z', description: 'تاریخ انقضا' })
+  @ApiPropertyOptional({
+    example: '2024-12-31T23:59:59Z',
+    description: 'تاریخ انقضا',
+  })
   @IsDateString()
   @IsOptional()
   expiresAt?: string;
@@ -78,7 +99,11 @@ export class UpdateDiscountCodeDto {
   @MaxLength(500)
   description?: string;
 
-  @ApiPropertyOptional({ enum: DiscountType, example: 'percent', description: 'نوع تخفیف' })
+  @ApiPropertyOptional({
+    enum: DiscountType,
+    example: 'percent',
+    description: 'نوع تخفیف',
+  })
   @IsEnum(DiscountType)
   @IsOptional()
   type?: DiscountType;
@@ -89,31 +114,46 @@ export class UpdateDiscountCodeDto {
   @Min(1)
   value?: number;
 
-  @ApiPropertyOptional({ example: 50000, description: 'حداقل مبلغ سفارش (تومان)' })
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'حداقل مبلغ سفارش (تومان)',
+  })
   @IsInt()
   @IsOptional()
   @Min(0)
   minOrderAmount?: number;
 
-  @ApiPropertyOptional({ example: 100000, description: 'حداکثر مبلغ تخفیف برای نوع درصدی (تومان)' })
+  @ApiPropertyOptional({
+    example: 100000,
+    description: 'حداکثر مبلغ تخفیف برای نوع درصدی (تومان)',
+  })
   @IsInt()
   @IsOptional()
   @Min(0)
   maxDiscountAmount?: number;
 
-  @ApiPropertyOptional({ example: 100, description: 'محدودیت تعداد استفاده کل' })
+  @ApiPropertyOptional({
+    example: 100,
+    description: 'محدودیت تعداد استفاده کل',
+  })
   @IsInt()
   @IsOptional()
   @Min(1)
   usageLimit?: number;
 
-  @ApiPropertyOptional({ example: 1, description: 'محدودیت استفاده برای هر کاربر' })
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'محدودیت استفاده برای هر کاربر',
+  })
   @IsInt()
   @IsOptional()
   @Min(1)
   usageLimitPerUser?: number;
 
-  @ApiPropertyOptional({ example: '2024-12-31T23:59:59Z', description: 'تاریخ انقضا' })
+  @ApiPropertyOptional({
+    example: '2024-12-31T23:59:59Z',
+    description: 'تاریخ انقضا',
+  })
   @IsDateString()
   @IsOptional()
   expiresAt?: string;
@@ -142,12 +182,19 @@ export class ValidateDiscountCodeDto {
 }
 
 export class DiscountCodeQueryDto {
-  @ApiPropertyOptional({ example: 'SAVE', description: 'جستجو در کد یا توضیحات' })
+  @ApiPropertyOptional({
+    example: 'SAVE',
+    description: 'جستجو در کد یا توضیحات',
+  })
   @IsString()
   @IsOptional()
   search?: string;
 
-  @ApiPropertyOptional({ enum: DiscountStatus, example: 'active', description: 'فیلتر وضعیت' })
+  @ApiPropertyOptional({
+    enum: DiscountStatus,
+    example: 'active',
+    description: 'فیلتر وضعیت',
+  })
   @IsEnum(DiscountStatus)
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))

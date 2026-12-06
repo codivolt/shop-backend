@@ -18,6 +18,8 @@ describe('AuditLogService', () => {
     repo.create.mockImplementation(() => {
       throw new Error('db down');
     });
-    await expect(service.record({ method: 'GET', path: '/y' })).resolves.toBeUndefined();
+    await expect(
+      service.record({ method: 'GET', path: '/y' }),
+    ).resolves.toBeUndefined();
   });
 });

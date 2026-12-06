@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { Favorite } from './favorite.entity';
 import { Product } from '../products/product.entity';
 import { ProductsService } from '../products/products.service';
+import { isDuplicateEntryError } from '../../common/utils/typeorm-error.util';
 
 @Injectable()
 export class FavoritesService {
@@ -41,9 +42,16 @@ export class FavoritesService {
     });
 
     if (!existing) {
-      await this.favoritesRepository.save(
-        this.favoritesRepository.create({ userId, productId }),
-      );
+      try {
+        await this.favoritesRepository.save(
+          this.favoritesRepository.create({ userId, productId }),
+        );
+      } catch (error) {
+        // Concurrent double-add hits the unique key; the end state is the same.
+        if (!isDuplicateEntryError(error)) {
+          throw error;
+        }
+      }
     }
 
     return product;

@@ -16,7 +16,8 @@ export function normalizePhone(input: string): string {
 
   if (latin.startsWith('+98')) return `0${latin.slice(3)}`;
   if (latin.startsWith('0098')) return `0${latin.slice(4)}`;
-  if (latin.startsWith('98') && latin.length === 12) return `0${latin.slice(2)}`;
+  if (latin.startsWith('98') && latin.length === 12)
+    return `0${latin.slice(2)}`;
   if (latin.length === 10 && latin.startsWith('9')) return `0${latin}`;
 
   return latin;

@@ -22,7 +22,9 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('stats')
-  @ApiOperation({ summary: 'آمار فروش و گزارش‌ها بر اساس بازه تاریخ (فقط ادمین)' })
+  @ApiOperation({
+    summary: 'آمار فروش و گزارش‌ها بر اساس بازه تاریخ (فقط ادمین)',
+  })
   @ApiResponse({ status: 200, description: 'آمار داشبورد' })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)

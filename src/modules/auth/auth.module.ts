@@ -34,10 +34,13 @@ import { jwtConfig } from '../../config/jwt.config';
     {
       provide: SmsService,
       useFactory: (config: ConfigService) => {
-        const provider = config.get<string>('SMS_PROVIDER')?.trim().toLowerCase();
+        const provider = config
+          .get<string>('SMS_PROVIDER')
+          ?.trim()
+          .toLowerCase();
         const hasFaraPayamakCredentials = Boolean(
           config.get<string>('FARAPAYAMAK_USERNAME')?.trim() &&
-            config.get<string>('FARAPAYAMAK_PASSWORD')?.trim(),
+          config.get<string>('FARAPAYAMAK_PASSWORD')?.trim(),
         );
 
         // `farapayamak` always wins; when no provider is chosen explicitly,

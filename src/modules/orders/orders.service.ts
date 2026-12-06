@@ -2,13 +2,13 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
   EntityManager,
-  LessThan,
   Repository,
   SelectQueryBuilder,
 } from 'typeorm';
@@ -36,9 +36,23 @@ import {
 import { DiscountService } from '../discounts/discount.service';
 import { PaymentAccount } from '../payment-accounts/payment-account.entity';
 import { DeliveryMethod } from '../delivery/delivery-method.entity';
+import {
+  isDuplicateEntryError,
+  isLockError,
+} from '../../common/utils/typeorm-error.util';
+
+const TERMINAL_ORDER_STATUSES = new Set<OrderStatus>([
+  OrderStatus.DELIVERED,
+  OrderStatus.CANCELLED,
+  OrderStatus.FAILED,
+]);
+
+const DEADLOCK_RETRY_ATTEMPTS = 3;
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     @InjectRepository(Order)
@@ -60,156 +74,248 @@ export class OrdersService {
     return `ORD-${year}${month}${day}-${random}`;
   }
 
+  /**
+   * Retries a transaction when InnoDB aborts it because of a lock deadlock.
+   * Without this a concurrent checkout with overlapping products surfaces as
+   * an opaque 500 to the customer.
+   */
+  private async withDeadlockRetry<T>(work: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await work();
+      } catch (error) {
+        if (!isLockError(error) || attempt >= DEADLOCK_RETRY_ATTEMPTS) {
+          throw error;
+        }
+        const delay = 20 * attempt + Math.floor(Math.random() * 40);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
   async create(userId: string, createOrderDto: CreateOrderDto): Promise<Order> {
-    const created = await this.dataSource.transaction(async (manager) => {
-      const address = await manager.findOne(Address, {
-        where: { id: createOrderDto.addressId, userId },
-      });
+    const clientRequestId = createOrderDto.clientRequestId?.trim() || null;
 
-      if (!address) {
-        throw new NotFoundException('آدرس یافت نشد');
-      }
-
-      const orderCode = this.generateOrderCode();
-      const customerAddress = [
-        address.addressLine,
-        address.city,
-        address.province,
-        address.postalCode,
-      ]
-        .filter(Boolean)
-        .join('، ');
-      const order = manager.create(Order, {
-        userId,
-        addressId: createOrderDto.addressId,
-        totalAmount: 0,
-        orderCode,
-        customerName: address.recipientName ?? null,
-        customerPhone: address.phone ?? null,
-        customerAddress: customerAddress || null,
-      });
-      const savedOrder = await manager.save(order);
-
-      const items: OrderItem[] = [];
-      let totalAmount = 0;
-
-      for (const itemDto of createOrderDto.items) {
-        const product = await manager.findOne(Product, {
-          where: { id: itemDto.productId },
-          lock: { mode: 'pessimistic_write' },
-        });
-
-        if (!product) {
-          throw new NotFoundException('محصول سفارش یافت نشد');
-        }
-        if (!product.isActive) {
-          throw new BadRequestException(`محصول «${product.name}» غیرفعال است`);
-        }
-        if (product.stock < itemDto.quantity) {
-          throw new BadRequestException(
-            `موجودی محصول «${product.name}» کافی نیست`,
-          );
-        }
-
-        const unitPrice = Number(product.price);
-        const productName = product.name;
-        product.stock -= itemDto.quantity;
-        await manager.save(product);
-
-        const totalPrice = unitPrice * itemDto.quantity;
-        totalAmount += totalPrice;
-
-        items.push(
-          manager.create(OrderItem, {
-            orderId: savedOrder.id,
-            productId: itemDto.productId,
-            productNameSnapshot: productName,
-            unitPrice,
-            quantity: itemDto.quantity,
-            totalPrice,
-          }),
-        );
-      }
-
-      await manager.save(items);
-
-      let deliveryPrice = 0;
-      let deliveryMethodId: string | null = null;
-
-      if (createOrderDto.deliveryMethodId) {
-        const deliveryMethod = await manager.findOne(DeliveryMethod, {
-          where: { id: createOrderDto.deliveryMethodId },
-        });
-        if (!deliveryMethod) {
-          throw new NotFoundException('روش ارسال یافت نشد');
-        }
-        if (!deliveryMethod.isActive) {
-          throw new BadRequestException('روش ارسال انتخاب شده غیرفعال است');
-        }
-        deliveryMethodId = deliveryMethod.id;
-        deliveryPrice = Number(deliveryMethod.price);
-      }
-
-      if (createOrderDto.paymentMethod) {
-        const paymentAccount = await manager.findOne(PaymentAccount, {
-          where: { id: createOrderDto.paymentMethod },
-        });
-        if (!paymentAccount || !paymentAccount.isActive) {
-          throw new BadRequestException('روش پرداخت انتخاب شده معتبر نیست');
-        }
-        savedOrder.paymentMethod = paymentAccount.id;
-      }
-
-      const orderAmountBeforeDiscount = totalAmount + deliveryPrice;
-      let discountAmount = 0;
-
-      if (createOrderDto.discountCode) {
-        const result = await this.discountService.validate(
-          {
-            code: createOrderDto.discountCode,
-            orderAmount: orderAmountBeforeDiscount,
-            userId,
-          },
-          manager,
-        );
-        if (!result.valid || !result.discount) {
-          throw new BadRequestException(
-            result.message ?? 'کد تخفیف معتبر نیست',
-          );
-        }
-
-        discountAmount = result.discountAmount;
-        savedOrder.discountCode = result.discount.code;
-        savedOrder.discountAmount = discountAmount;
-        await this.discountService.incrementUsage(result.discount.id, manager);
-      }
-
-      savedOrder.totalAmount = Math.max(
-        0,
-        orderAmountBeforeDiscount - discountAmount,
-      );
-      savedOrder.deliveryMethodId = deliveryMethodId;
-      savedOrder.deliveryPrice = deliveryPrice;
-      await manager.save(savedOrder);
-
-      const created = await manager.findOne(Order, {
-        where: { id: savedOrder.id },
+    if (clientRequestId) {
+      const existing = await this.ordersRepository.findOne({
+        where: { userId, clientRequestId },
         relations: { items: true },
       });
+      if (existing) {
+        return existing;
+      }
+    }
 
-      if (!created) {
-        throw new NotFoundException('سفارش ایجاد نشد');
+    // Aggregate duplicate lines and lock products in a deterministic order so
+    // two carts with the same products cannot deadlock each other.
+    const quantities = new Map<string, number>();
+    for (const item of createOrderDto.items) {
+      quantities.set(
+        item.productId,
+        (quantities.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+    const productIds = [...quantities.keys()].sort();
+
+    let created: Order;
+    try {
+      created = await this.withDeadlockRetry(() =>
+        this.dataSource.transaction((manager) =>
+          this.createOrderInTransaction(
+            manager,
+            userId,
+            createOrderDto,
+            clientRequestId,
+            quantities,
+            productIds,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (clientRequestId && isDuplicateEntryError(error)) {
+        const existing = await this.ordersRepository.findOne({
+          where: { userId, clientRequestId },
+          relations: { items: true },
+        });
+        if (existing) {
+          return existing;
+        }
+      }
+      throw error;
+    }
+
+    // Notification is best-effort: failing it must not turn a committed order
+    // into a 500, otherwise clients retry and create duplicate orders.
+    try {
+      await this.notificationsService.create({
+        type: 'new_order',
+        message: `سفارش جدید ثبت شد (${created.id.slice(0, 8).toUpperCase()})`,
+        orderId: created.id,
+        read: false,
+      });
+    } catch (error) {
+      this.logger.error(
+        `ثبت اعلان سفارش ${created.id} ناموفق بود: ${(error as Error).message}`,
+      );
+    }
+
+    return created;
+  }
+
+  private async createOrderInTransaction(
+    manager: EntityManager,
+    userId: string,
+    createOrderDto: CreateOrderDto,
+    clientRequestId: string | null,
+    quantities: Map<string, number>,
+    productIds: string[],
+  ): Promise<Order> {
+    const address = await manager.findOne(Address, {
+      where: { id: createOrderDto.addressId, userId },
+    });
+
+    if (!address) {
+      throw new NotFoundException('آدرس یافت نشد');
+    }
+
+    const orderCode = this.generateOrderCode();
+    const customerAddress = [
+      address.addressLine,
+      address.city,
+      address.province,
+      address.postalCode,
+    ]
+      .filter(Boolean)
+      .join('، ');
+    const order = manager.create(Order, {
+      userId,
+      addressId: createOrderDto.addressId,
+      totalAmount: 0,
+      orderCode,
+      clientRequestId,
+      customerName: address.recipientName ?? null,
+      customerPhone: address.phone ?? null,
+      customerAddress: customerAddress || null,
+    });
+    const savedOrder = await manager.save(order);
+
+    const items: OrderItem[] = [];
+    let totalAmount = 0;
+
+    for (const productId of productIds) {
+      const quantity = quantities.get(productId) ?? 0;
+      if (quantity <= 0) continue;
+
+      const product = await manager.findOne(Product, {
+        where: { id: productId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!product) {
+        throw new NotFoundException('محصول سفارش یافت نشد');
+      }
+      if (!product.isActive) {
+        throw new BadRequestException(`محصول «${product.name}» غیرفعال است`);
+      }
+      if (product.stock < quantity) {
+        throw new BadRequestException(
+          `موجودی محصول «${product.name}» کافی نیست`,
+        );
       }
 
-      return created;
+      const unitPrice = Number(product.price);
+      const productName = product.name;
+      product.stock -= quantity;
+      await manager.save(product);
+
+      const totalPrice = unitPrice * quantity;
+      totalAmount += totalPrice;
+
+      items.push(
+        manager.create(OrderItem, {
+          orderId: savedOrder.id,
+          productId,
+          productNameSnapshot: productName,
+          unitPrice,
+          quantity,
+          totalPrice,
+        }),
+      );
+    }
+
+    await manager.save(items);
+
+    let deliveryPrice = 0;
+    let deliveryMethodId: string | null = null;
+
+    if (createOrderDto.deliveryMethodId) {
+      const deliveryMethod = await manager.findOne(DeliveryMethod, {
+        where: { id: createOrderDto.deliveryMethodId },
+      });
+      if (!deliveryMethod) {
+        throw new NotFoundException('روش ارسال یافت نشد');
+      }
+      if (!deliveryMethod.isActive) {
+        throw new BadRequestException('روش ارسال انتخاب شده غیرفعال است');
+      }
+      deliveryMethodId = deliveryMethod.id;
+      deliveryPrice = Number(deliveryMethod.price);
+    }
+
+    if (createOrderDto.paymentMethod) {
+      const paymentAccount = await manager.findOne(PaymentAccount, {
+        where: { id: createOrderDto.paymentMethod },
+      });
+      if (!paymentAccount || !paymentAccount.isActive) {
+        throw new BadRequestException('روش پرداخت انتخاب شده معتبر نیست');
+      }
+      savedOrder.paymentMethod = paymentAccount.id;
+    }
+
+    const orderAmountBeforeDiscount = totalAmount + deliveryPrice;
+    let discountAmount = 0;
+
+    if (createOrderDto.discountCode) {
+      const result = await this.discountService.validate(
+        {
+          code: createOrderDto.discountCode,
+          orderAmount: orderAmountBeforeDiscount,
+          userId,
+        },
+        manager,
+      );
+      if (!result.valid || !result.discount) {
+        throw new BadRequestException(result.message ?? 'کد تخفیف معتبر نیست');
+      }
+
+      await this.discountService.consume(
+        result.discount,
+        userId,
+        savedOrder.id,
+        manager,
+      );
+
+      discountAmount = result.discountAmount;
+      savedOrder.discountCode = result.discount.code;
+      savedOrder.discountAmount = discountAmount;
+    }
+
+    savedOrder.totalAmount = Math.max(
+      0,
+      orderAmountBeforeDiscount - discountAmount,
+    );
+    savedOrder.deliveryMethodId = deliveryMethodId;
+    savedOrder.deliveryPrice = deliveryPrice;
+    await manager.save(savedOrder);
+
+    const created = await manager.findOne(Order, {
+      where: { id: savedOrder.id },
+      relations: { items: true },
     });
 
-    await this.notificationsService.create({
-      type: 'new_order',
-      message: `سفارش جدید ثبت شد (${created.id.slice(0, 8).toUpperCase()})`,
-      orderId: created.id,
-      read: false,
-    });
+    if (!created) {
+      throw new NotFoundException('سفارش ایجاد نشد');
+    }
 
     return created;
   }
@@ -245,34 +351,41 @@ export class OrdersService {
     id: string,
     updateOrderStatusDto: UpdateOrderStatusDto,
   ): Promise<Order> {
-    return this.dataSource.transaction(async (manager) => {
-      const order = await manager.findOne(Order, {
-        where: { id },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!order) {
-        throw new NotFoundException('سفارش یافت نشد');
-      }
+    return this.withDeadlockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const order = await manager.findOne(Order, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order) {
+          throw new NotFoundException('سفارش یافت نشد');
+        }
 
-      const previousStatus = order.status;
-      if (previousStatus === updateOrderStatusDto.status) {
-        return order;
-      }
+        if (order.status === updateOrderStatusDto.status) {
+          return order;
+        }
 
-      // Stock is reserved when the order is created, so cancelling or expiring an
-      // order must return those units to the catalog.
-      if (
-        (updateOrderStatusDto.status === OrderStatus.CANCELLED ||
-          updateOrderStatusDto.status === OrderStatus.FAILED) &&
-        previousStatus !== OrderStatus.CANCELLED &&
-        previousStatus !== OrderStatus.FAILED
-      ) {
-        await this.restoreStock(manager, id);
-      }
+        if (TERMINAL_ORDER_STATUSES.has(order.status)) {
+          throw new BadRequestException(
+            'این سفارش در وضعیت نهایی است و وضعیت آن قابل تغییر نیست',
+          );
+        }
 
-      order.status = updateOrderStatusDto.status;
-      return manager.save(order);
-    });
+        // Stock is reserved when the order is created, so cancelling or
+        // expiring an order must return those units to the catalog and give
+        // the discount usage back.
+        if (
+          updateOrderStatusDto.status === OrderStatus.CANCELLED ||
+          updateOrderStatusDto.status === OrderStatus.FAILED
+        ) {
+          await this.restoreStock(manager, id);
+          await this.discountService.revertUsage(id, manager);
+        }
+
+        order.status = updateOrderStatusDto.status;
+        return manager.save(order);
+      }),
+    );
   }
 
   private async restoreStock(
@@ -295,35 +408,55 @@ export class OrdersService {
     id: string,
     updatePaymentStatusDto: UpdatePaymentStatusDto,
   ): Promise<Order> {
-    const order = await this.findById(id);
-    if (!order) {
-      throw new NotFoundException('سفارش یافت نشد');
-    }
+    return this.withDeadlockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const order = await manager.findOne(Order, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order) {
+          throw new NotFoundException('سفارش یافت نشد');
+        }
 
-    order.paymentStatus = updatePaymentStatusDto.paymentStatus;
+        if (
+          (order.status === OrderStatus.CANCELLED ||
+            order.status === OrderStatus.FAILED) &&
+          updatePaymentStatusDto.paymentStatus === PaymentStatus.PAID
+        ) {
+          throw new BadRequestException(
+            'سفارش لغو یا منقضی‌شده قابل تأیید پرداخت نیست',
+          );
+        }
 
-    if (updatePaymentStatusDto.paymentStatus === PaymentStatus.UNPAID) {
-      const deadline = new Date();
-      deadline.setHours(deadline.getHours() + 24);
-      order.rejectionReason = updatePaymentStatusDto.rejectionReason ?? null;
-      order.receiptDeadline = deadline;
-      await this.rejectPendingReceipt(
-        order,
-        updatePaymentStatusDto.rejectionReason ?? null,
-      );
-    } else {
-      order.rejectionReason = null;
-      order.receiptDeadline = null;
-      await this.approvePendingReceipt(order.id);
-    }
+        order.paymentStatus = updatePaymentStatusDto.paymentStatus;
 
-    return this.ordersRepository.save(order);
+        if (updatePaymentStatusDto.paymentStatus === PaymentStatus.UNPAID) {
+          const deadline = new Date();
+          deadline.setHours(deadline.getHours() + 24);
+          order.rejectionReason =
+            updatePaymentStatusDto.rejectionReason ?? null;
+          order.receiptDeadline = deadline;
+          await this.rejectPendingReceipt(
+            manager,
+            order,
+            updatePaymentStatusDto.rejectionReason ?? null,
+          );
+        } else {
+          order.rejectionReason = null;
+          order.receiptDeadline = null;
+          await this.approvePendingReceipt(manager, order.id);
+        }
+
+        return manager.save(order);
+      }),
+    );
   }
 
   private findLatestReceiptHistory(
+    manager: EntityManager,
     orderId: string,
   ): Promise<ReceiptHistory | null> {
-    return this.receiptHistoryRepository.findOne({
+    return manager.findOne(ReceiptHistory, {
       where: { orderId },
       order: { createdAt: 'DESC' },
     });
@@ -331,90 +464,124 @@ export class OrdersService {
 
   /** Reject the newest pending receipt, or record the rejection when none is pending. */
   private async rejectPendingReceipt(
+    manager: EntityManager,
     order: Order,
     rejectionReason: string | null,
   ): Promise<void> {
-    const latest = await this.findLatestReceiptHistory(order.id);
+    const historyManager = manager.getRepository(ReceiptHistory);
+    const latest = await this.findLatestReceiptHistory(manager, order.id);
 
     if (latest && latest.status === ReceiptHistoryStatus.PENDING) {
       latest.status = ReceiptHistoryStatus.REJECTED;
       latest.rejectionReason = rejectionReason;
       latest.reviewedAt = new Date();
-      await this.receiptHistoryRepository.save(latest);
+      await historyManager.save(latest);
       return;
     }
 
-    const history = this.receiptHistoryRepository.create({
+    const history = historyManager.create({
       orderId: order.id,
       receiptImageUrl: order.receiptImageUrl,
       status: ReceiptHistoryStatus.REJECTED,
       rejectionReason,
       reviewedAt: new Date(),
     });
-    await this.receiptHistoryRepository.save(history);
+    await historyManager.save(history);
   }
 
-  private async approvePendingReceipt(orderId: string): Promise<void> {
-    const latest = await this.findLatestReceiptHistory(orderId);
+  private async approvePendingReceipt(
+    manager: EntityManager,
+    orderId: string,
+  ): Promise<void> {
+    const latest = await this.findLatestReceiptHistory(manager, orderId);
     if (!latest || latest.status !== ReceiptHistoryStatus.PENDING) return;
 
     latest.status = ReceiptHistoryStatus.APPROVED;
     latest.reviewedAt = new Date();
-    await this.receiptHistoryRepository.save(latest);
+    await manager.getRepository(ReceiptHistory).save(latest);
   }
 
   async updateReceipt(id: string, receiptImageUrl: string): Promise<Order> {
-    const order = await this.findById(id);
-    if (!order) {
-      throw new NotFoundException('سفارش یافت نشد');
-    }
+    return this.withDeadlockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const order = await manager.findOne(Order, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order) {
+          throw new NotFoundException('سفارش یافت نشد');
+        }
 
-    if (order.paymentStatus === PaymentStatus.PAID) {
-      throw new BadRequestException('این سفارش قبلاً پرداخت شده است');
-    }
+        if (order.paymentStatus === PaymentStatus.PAID) {
+          throw new BadRequestException('این سفارش قبلاً پرداخت شده است');
+        }
 
-    if (
-      order.status === OrderStatus.CANCELLED ||
-      order.status === OrderStatus.FAILED
-    ) {
-      throw new BadRequestException(
-        'برای سفارش لغو یا منقضی‌شده امکان بارگذاری فیش وجود ندارد',
-      );
-    }
+        if (
+          order.status === OrderStatus.CANCELLED ||
+          order.status === OrderStatus.FAILED
+        ) {
+          throw new BadRequestException(
+            'برای سفارش لغو یا منقضی‌شده امکان بارگذاری فیش وجود ندارد',
+          );
+        }
 
-    order.receiptImageUrl = receiptImageUrl;
-    order.paymentStatus = PaymentStatus.UNPAID;
-    order.rejectionReason = null;
-    order.receiptDeadline = null;
+        order.receiptImageUrl = receiptImageUrl;
+        order.paymentStatus = PaymentStatus.UNPAID;
+        order.rejectionReason = null;
+        order.receiptDeadline = null;
 
-    const history = this.receiptHistoryRepository.create({
-      orderId: order.id,
-      receiptImageUrl,
-      status: ReceiptHistoryStatus.PENDING,
-    });
-    await this.receiptHistoryRepository.save(history);
+        // A re-upload supersedes any untouched pending receipt; keeping those
+        // rows would leave stale PENDING entries that nobody can act on.
+        await manager.delete(ReceiptHistory, {
+          orderId: order.id,
+          status: ReceiptHistoryStatus.PENDING,
+        });
 
-    return this.ordersRepository.save(order);
+        const historyRepository = manager.getRepository(ReceiptHistory);
+        await historyRepository.save(
+          historyRepository.create({
+            orderId: order.id,
+            receiptImageUrl,
+            status: ReceiptHistoryStatus.PENDING,
+          }),
+        );
+
+        return manager.save(order);
+      }),
+    );
   }
 
   async remove(id: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      const order = await manager.findOne(Order, { where: { id } });
-      if (!order) {
-        throw new NotFoundException('سفارش یافت نشد');
-      }
+    await this.withDeadlockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const order = await manager.findOne(Order, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order) {
+          throw new NotFoundException('سفارش یافت نشد');
+        }
 
-      if (
-        order.status !== OrderStatus.CANCELLED &&
-        order.status !== OrderStatus.FAILED
-      ) {
-        await this.restoreStock(manager, id);
-      }
+        if (order.paymentStatus === PaymentStatus.PAID) {
+          throw new BadRequestException(
+            'سفارش پرداخت‌شده قابل حذف نیست؛ ابتدا وضعیت پرداخت را بازگردانید',
+          );
+        }
 
-      await manager.delete(ReceiptHistory, { orderId: id });
-      await manager.delete(OrderItem, { orderId: id });
-      await manager.delete(Order, { id });
-    });
+        if (
+          order.status !== OrderStatus.CANCELLED &&
+          order.status !== OrderStatus.FAILED &&
+          order.status !== OrderStatus.DELIVERED
+        ) {
+          await this.restoreStock(manager, id);
+        }
+        await this.discountService.revertUsage(id, manager);
+
+        await manager.delete(ReceiptHistory, { orderId: id });
+        await manager.delete(OrderItem, { orderId: id });
+        await manager.delete(Order, { id });
+      }),
+    );
   }
 
   private async paginate(
@@ -478,44 +645,64 @@ export class OrdersService {
   }
 
   async assignCourier(id: string, dto: AssignCourierDto): Promise<Order> {
-    const order = await this.findById(id);
-    if (!order) {
-      throw new NotFoundException('سفارش یافت نشد');
-    }
-    order.courierId = dto.courierId;
-    return this.ordersRepository.save(order);
+    return this.dataSource.transaction(async (manager) => {
+      const order = await manager.findOne(Order, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) {
+        throw new NotFoundException('سفارش یافت نشد');
+      }
+      if (TERMINAL_ORDER_STATUSES.has(order.status)) {
+        throw new BadRequestException(
+          'سفارش در وضعیت نهایی است و قابل تخصیص نیست',
+        );
+      }
+      order.courierId = dto.courierId;
+      return manager.save(order);
+    });
   }
 
   async markAsDeliveredByCourier(
     courierDeliverDto: CourierDeliverDto,
     courierId: string,
   ): Promise<Order> {
-    const order = await this.findByOrderCode(courierDeliverDto.orderCode);
-    if (!order) {
+    const found = await this.findByOrderCode(courierDeliverDto.orderCode);
+    if (!found) {
       throw new NotFoundException('سفارش با این کد یافت نشد');
     }
 
-    if (order.status === OrderStatus.DELIVERED) {
-      throw new BadRequestException('این سفارش قبلاً تحویل داده شده است');
-    }
+    return this.dataSource.transaction(async (manager) => {
+      const order = await manager.findOne(Order, {
+        where: { id: found.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) {
+        throw new NotFoundException('سفارش با این کد یافت نشد');
+      }
 
-    if (order.status === OrderStatus.CANCELLED) {
-      throw new BadRequestException('این سفارش لغو شده است');
-    }
+      if (order.status === OrderStatus.DELIVERED) {
+        throw new BadRequestException('این سفارش قبلاً تحویل داده شده است');
+      }
 
-    if (!order.courierId || order.courierId !== courierId) {
-      throw new ForbiddenException('این سفارش به شما تخصیص داده نشده است');
-    }
+      if (order.status === OrderStatus.CANCELLED) {
+        throw new BadRequestException('این سفارش لغو شده است');
+      }
 
-    if (
-      order.status !== OrderStatus.SHIPPED ||
-      order.paymentStatus !== PaymentStatus.PAID
-    ) {
-      throw new BadRequestException('سفارش قابل تحویل نیست');
-    }
+      if (!order.courierId || order.courierId !== courierId) {
+        throw new ForbiddenException('این سفارش به شما تخصیص داده نشده است');
+      }
 
-    order.status = OrderStatus.DELIVERED;
-    return this.ordersRepository.save(order);
+      if (
+        order.status !== OrderStatus.SHIPPED ||
+        order.paymentStatus !== PaymentStatus.PAID
+      ) {
+        throw new BadRequestException('سفارش قابل تحویل نیست');
+      }
+
+      order.status = OrderStatus.DELIVERED;
+      return manager.save(order);
+    });
   }
 
   async ownsReceipt(userId: string, filename: string): Promise<boolean> {
@@ -534,22 +721,49 @@ export class OrdersService {
 
   async expireOverdueReceiptOrders(): Promise<Order[]> {
     const now = new Date();
-    const overdueOrders = await this.ordersRepository.find({
-      where: {
+
+    const candidates = await this.ordersRepository
+      .createQueryBuilder('o')
+      .select(['o.id'])
+      .where('o.paymentStatus = :paymentStatus', {
         paymentStatus: PaymentStatus.UNPAID,
-        receiptDeadline: LessThan(now),
-        status: OrderStatus.PENDING,
-      },
-    });
+      })
+      .andWhere('o.status = :status', { status: OrderStatus.PENDING })
+      .andWhere('o.receiptDeadline IS NOT NULL')
+      .andWhere('o.receiptDeadline < :now', { now })
+      .getMany();
 
     const results: Order[] = [];
-    for (const order of overdueOrders) {
-      const saved = await this.dataSource.transaction(async (manager) => {
-        await this.restoreStock(manager, order.id);
-        order.status = OrderStatus.FAILED;
-        return manager.save(order);
-      });
-      results.push(saved);
+    for (const candidate of candidates) {
+      const saved = await this.withDeadlockRetry(() =>
+        this.dataSource.transaction(async (manager) => {
+          // Re-read under a row lock: an admin may have approved the payment
+          // or cancelled the order after the candidate list was built.
+          const order = await manager.findOne(Order, {
+            where: { id: candidate.id },
+            lock: { mode: 'pessimistic_write' },
+          });
+
+          if (
+            !order ||
+            order.status !== OrderStatus.PENDING ||
+            order.paymentStatus !== PaymentStatus.UNPAID ||
+            !order.receiptDeadline ||
+            order.receiptDeadline.getTime() >= now.getTime()
+          ) {
+            return null;
+          }
+
+          await this.restoreStock(manager, order.id);
+          await this.discountService.revertUsage(order.id, manager);
+          order.status = OrderStatus.FAILED;
+          return manager.save(order);
+        }),
+      );
+
+      if (saved) {
+        results.push(saved);
+      }
     }
 
     return results;

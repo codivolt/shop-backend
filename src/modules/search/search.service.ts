@@ -28,6 +28,7 @@ export class SearchService {
   private readonly brandType = 'brand' as SearchResultType;
   private readonly userType = 'user' as SearchResultType;
   private readonly orderType = 'order' as SearchResultType;
+  private readonly inFlight = new Map<string, Promise<SearchResult[]>>();
 
   async search(q: string, limit = 5): Promise<SearchResult[]> {
     const term = q.trim();
@@ -40,6 +41,26 @@ export class SearchService {
       return cached;
     }
 
+    // Collapse simultaneous cache misses into one computation (stampede guard).
+    const pending = this.inFlight.get(cacheKey);
+    if (pending) {
+      return pending;
+    }
+
+    const promise = this.computeSearch(term, limit, cacheKey);
+    this.inFlight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inFlight.delete(cacheKey);
+    }
+  }
+
+  private async computeSearch(
+    term: string,
+    limit: number,
+    cacheKey: string,
+  ): Promise<SearchResult[]> {
     this.logger.debug(`Cache miss for search: ${term}`);
 
     const [products, categories, brands, users, orders] = await Promise.all([
@@ -101,6 +122,25 @@ export class SearchService {
       return cached;
     }
 
+    const pending = this.inFlight.get(cacheKey);
+    if (pending) {
+      return pending;
+    }
+
+    const promise = this.computeSuggestions(term, limit, cacheKey);
+    this.inFlight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inFlight.delete(cacheKey);
+    }
+  }
+
+  private async computeSuggestions(
+    term: string,
+    limit: number,
+    cacheKey: string,
+  ): Promise<SearchResult[]> {
     this.logger.debug(`Cache miss for suggestions: ${term}`);
 
     const [products, categories, brands] = await Promise.all([

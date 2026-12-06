@@ -28,6 +28,13 @@ export class NotificationsController {
     return this.service.unreadCount();
   }
 
+  @Put('read-all')
+  @UseGuards(PermissionsGuard)
+  @Permissions(PERMISSIONS.NOTIFICATIONS_UPDATE)
+  markAllRead() {
+    return this.service.markAllRead();
+  }
+
   @Put(':id/read')
   @UseGuards(PermissionsGuard)
   @Permissions(PERMISSIONS.NOTIFICATIONS_UPDATE)

@@ -19,7 +19,12 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { DiscountService } from './discount.service';
-import { CreateDiscountCodeDto, UpdateDiscountCodeDto, ValidateDiscountCodeDto, DiscountCodeQueryDto } from './dto/discount-code.dto';
+import {
+  CreateDiscountCodeDto,
+  UpdateDiscountCodeDto,
+  ValidateDiscountCodeDto,
+  DiscountCodeQueryDto,
+} from './dto/discount-code.dto';
 import { DiscountCode } from './discount-code.entity';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import { ApiPaginatedResponse } from '../../common/decorators/api-paginated-response.decorator';
@@ -40,14 +45,16 @@ export class DiscountController {
   @Post()
   @ApiOperation({ summary: 'ایجاد کد تخفیف (فقط ادمین)' })
   @ApiBody({ type: CreateDiscountCodeDto })
-  @ApiResponse({ status: 201, description: 'کد تخفیف ایجاد شد', type: DiscountCode })
+  @ApiResponse({
+    status: 201,
+    description: 'کد تخفیف ایجاد شد',
+    type: DiscountCode,
+  })
   @ApiResponse({ status: 409, description: 'کد تخفیف تکراری است' })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_CREATE)
-  async create(
-    @Body() dto: CreateDiscountCodeDto,
-  ): Promise<DiscountCode> {
+  async create(@Body() dto: CreateDiscountCodeDto): Promise<DiscountCode> {
     return this.discountService.create(dto);
   }
 
@@ -90,7 +97,11 @@ export class DiscountController {
   @Get(':id')
   @ApiOperation({ summary: 'جزئیات کد تخفیف (فقط ادمین)' })
   @ApiParam({ name: 'id', description: 'شناسه کد تخفیف' })
-  @ApiResponse({ status: 200, description: 'جزئیات کد تخفیف', type: DiscountCode })
+  @ApiResponse({
+    status: 200,
+    description: 'جزئیات کد تخفیف',
+    type: DiscountCode,
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_VIEW)
@@ -102,7 +113,11 @@ export class DiscountController {
   @ApiOperation({ summary: 'بروزرسانی کد تخفیف (فقط ادمین)' })
   @ApiParam({ name: 'id', description: 'شناسه کد تخفیف' })
   @ApiBody({ type: UpdateDiscountCodeDto })
-  @ApiResponse({ status: 200, description: 'کد تخفیف بروزرسانی شد', type: DiscountCode })
+  @ApiResponse({
+    status: 200,
+    description: 'کد تخفیف بروزرسانی شد',
+    type: DiscountCode,
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_UPDATE)

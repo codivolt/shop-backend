@@ -36,7 +36,10 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { UserRole } from '../users/users.entity';
 import { PERMISSIONS } from '../auth/constants';
-import { processAndSaveImage, MAX_FILE_SIZE } from '../../common/utils/secure-upload.util';
+import {
+  processAndSaveImage,
+  MAX_FILE_SIZE,
+} from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
 
 @ApiTags('دسته‌بندی‌ها')
@@ -133,7 +136,11 @@ export class CategoriesController {
       },
     },
   })
-  @ApiResponse({ status: 201, description: 'تصویر آپلود شد', schema: { type: 'object', properties: { imageUrl: { type: 'string' } } } })
+  @ApiResponse({
+    status: 201,
+    description: 'تصویر آپلود شد',
+    schema: { type: 'object', properties: { imageUrl: { type: 'string' } } },
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.CATEGORIES_CREATE)
@@ -156,10 +163,15 @@ export class CategoriesController {
     if (!file) {
       throw new BadRequestException('فایل تصویر را انتخاب کنید');
     }
-    const filename = await processAndSaveImage(file, 'categories', this.storage, {
-      width: 1920,
-      height: 1920,
-    });
+    const filename = await processAndSaveImage(
+      file,
+      'categories',
+      this.storage,
+      {
+        width: 1920,
+        height: 1920,
+      },
+    );
     return { imageUrl: `/files/categories/${filename}` };
   }
 }

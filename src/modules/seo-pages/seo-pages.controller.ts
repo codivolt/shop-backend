@@ -1,11 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Put,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -35,7 +28,9 @@ export class SeoPagesController {
   }
 
   @Put(':key')
-  @ApiOperation({ summary: 'ثبت یا ویرایش عنوان و توضیح متای یک صفحه (فقط ادمین)' })
+  @ApiOperation({
+    summary: 'ثبت یا ویرایش عنوان و توضیح متای یک صفحه (فقط ادمین)',
+  })
   @ApiParam({ name: 'key', description: 'کلید صفحه مثل home یا products' })
   @ApiBody({ type: UpdatePageSeoDto })
   @ApiResponse({ status: 200, description: 'تنظیمات ذخیره شد', type: PageSeo })

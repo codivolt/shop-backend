@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PageSeo } from './page-seo.entity';
 import { UpdatePageSeoDto } from './dto/update-page-seo.dto';
+import { isDuplicateEntryError } from '../../common/utils/typeorm-error.util';
 
 @Injectable()
 export class SeoPagesService {
@@ -19,6 +20,7 @@ export class SeoPagesService {
     const key = pageKey.trim();
 
     let page = await this.seoRepository.findOne({ where: { pageKey: key } });
+    const isNew = !page;
     if (!page) {
       page = this.seoRepository.create({ pageKey: key });
     }
@@ -30,6 +32,24 @@ export class SeoPagesService {
       page.description = dto.description.trim() || null;
     }
 
-    return this.seoRepository.save(page);
+    try {
+      return await this.seoRepository.save(page);
+    } catch (error) {
+      // A concurrent insert won the unique key; reload and apply the update.
+      if (!isNew || !isDuplicateEntryError(error)) {
+        throw error;
+      }
+      const existing = await this.seoRepository.findOne({
+        where: { pageKey: key },
+      });
+      if (!existing) throw error;
+      if (dto.title !== undefined) {
+        existing.title = dto.title.trim() || null;
+      }
+      if (dto.description !== undefined) {
+        existing.description = dto.description.trim() || null;
+      }
+      return this.seoRepository.save(existing);
+    }
   }
 }

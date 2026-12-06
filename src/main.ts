@@ -3,6 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as dotenv from 'dotenv';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
 
@@ -10,6 +11,16 @@ dotenv.config();
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  app.use(
+    helmet({
+      // Swagger UI is served in dev and needs inline styles/scripts.
+      contentSecurityPolicy: false,
+      // Product/receipt images are embedded from the storefront origins.
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -80,7 +91,7 @@ async function bootstrap() {
     Number.isInteger(configuredPort) && configuredPort > 0
       ? configuredPort
       : 3000;
-  await app.listen(port, "0.0.0.0");
+  await app.listen(port, '0.0.0.0');
 
   Logger.log(`API در حال اجرا روی http://localhost:${port}`, 'Bootstrap');
   if (process.env.NODE_ENV !== 'production') {

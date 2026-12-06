@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CacheModule } from '@nestjs/cache-manager';
+import { createKeyv } from '@keyv/redis';
 import { SearchController } from './search.controller';
 import { SearchService } from './search.service';
 import { ProductsModule } from '../products/products.module';
@@ -17,12 +18,15 @@ import { OrdersModule } from '../orders/orders.module';
     OrdersModule,
     CacheModule.registerAsync({
       isGlobal: false,
-      useFactory: async () => ({
-        store: (await import('cache-manager-redis-store')).default,
-        url: process.env.REDIS_URL || 'redis://localhost:6379',
-        ttl: 60 * 1000,
-        max: 1000,
-      }),
+      useFactory: () => {
+        // cache-manager v7 is Keyv-based; the old redis-store adapter is not
+        // compatible and silently left the cache without a store.
+        const redisUrl = process.env.REDIS_URL;
+        return {
+          stores: redisUrl ? [createKeyv(redisUrl)] : undefined,
+          ttl: 60 * 1000,
+        };
+      },
     }),
   ],
   controllers: [SearchController],

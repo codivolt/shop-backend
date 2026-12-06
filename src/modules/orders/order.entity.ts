@@ -3,6 +3,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   OneToMany,
@@ -30,6 +31,9 @@ export enum PaymentStatus {
 }
 
 @Entity('orders')
+@Index('UQ_orders_user_client_request', ['userId', 'clientRequestId'], {
+  unique: true,
+})
 export class Order {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',
@@ -44,6 +48,12 @@ export class Order {
   })
   @Column({ type: 'varchar', length: 50, nullable: true })
   orderCode: string | null;
+
+  @ApiPropertyOptional({
+    description: 'کلید یکتای درخواست ثبت سفارش (جلوگیری از ثبت تکراری)',
+  })
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  clientRequestId: string | null;
 
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440001',

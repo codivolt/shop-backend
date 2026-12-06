@@ -6,12 +6,14 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../users/users.entity';
 import { Product } from '../products/product.entity';
 
 @Entity('cart_items')
+@Unique('UQ_cart_items_user_product', ['userId', 'productId'])
 export class CartItem {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

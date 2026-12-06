@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import {
+  ThrottlerModule,
+  ThrottlerGuard,
+  type ThrottlerModuleOptions,
+} from '@nestjs/throttler';
+import { ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -29,19 +34,29 @@ import { AuditModule } from './modules/audit/audit.module';
 import { AuditInterceptor } from './modules/audit/audit.interceptor';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SeoPagesModule } from './modules/seo-pages/seo-pages.module';
+import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
 
 @Module({
   imports: [
     ConfigModule,
-    ThrottlerModule.forRoot({
-      throttlers: [
-        {
-          ttl: 60000,
-          limit: 100,
-        },
-      ],
-      errorMessage:
-        'تعداد درخواست‌های شما بیش از حد مجاز است. لطفا بعدا تلاش کنید.',
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService): ThrottlerModuleOptions => {
+        // Without a shared store every instance enforces its own limit, which
+        // multiplies the effective per-client allowance when scaled out.
+        const redisUrl = config.get<string>('REDIS_URL');
+        return {
+          throttlers: [
+            {
+              ttl: 60000,
+              limit: 100,
+            },
+          ],
+          errorMessage:
+            'تعداد درخواست‌های شما بیش از حد مجاز است. لطفا بعدا تلاش کنید.',
+          storage: redisUrl ? new RedisThrottlerStorage(redisUrl) : undefined,
+        };
+      },
     }),
     UsersModule,
     AuthModule,

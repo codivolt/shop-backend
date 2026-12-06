@@ -35,7 +35,11 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { UserRole } from '../users/users.entity';
 import { PERMISSIONS } from '../auth/constants';
-import { validateImageFile, processAndSaveImage, MAX_FILE_SIZE } from '../../common/utils/secure-upload.util';
+import {
+  validateImageFile,
+  processAndSaveImage,
+  MAX_FILE_SIZE,
+} from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
 
 @ApiTags('محصولات')
@@ -128,7 +132,11 @@ export class ProductsController {
 
   @Get('featured/list')
   @ApiOperation({ summary: 'لیست محصولات پیشنهادی' })
-  @ApiResponse({ status: 200, description: 'لیست محصولات پیشنهادی', type: [Product] })
+  @ApiResponse({
+    status: 200,
+    description: 'لیست محصولات پیشنهادی',
+    type: [Product],
+  })
   async getFeatured(): Promise<Product[]> {
     return this.productsService.getFeatured();
   }
@@ -144,11 +152,17 @@ export class ProductsController {
       },
     },
   })
-  @ApiResponse({ status: 201, description: 'تصویر آپلود شد', schema: { type: 'object', properties: { imageUrl: { type: 'string' } } } })
+  @ApiResponse({
+    status: 201,
+    description: 'تصویر آپلود شد',
+    schema: { type: 'object', properties: { imageUrl: { type: 'string' } } },
+  })
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_CREATE)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_FILE_SIZE } }),
+  )
   async uploadImage(
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<{ imageUrl: string }> {
@@ -158,7 +172,10 @@ export class ProductsController {
 
     validateImageFile(file);
 
-    const filename = await processAndSaveImage(file, 'products', this.storage, { width: 1920, height: 1920 });
+    const filename = await processAndSaveImage(file, 'products', this.storage, {
+      width: 1920,
+      height: 1920,
+    });
 
     return { imageUrl: `/files/products/${filename}` };
   }

@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 
 @Entity('refresh_tokens')
 @Index(['userId'])
+@Index(['tokenPrefix'])
 export class RefreshToken {
   @PrimaryGeneratedColumn('uuid')
   id: string;

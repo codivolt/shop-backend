@@ -47,8 +47,18 @@ describe('DashboardService', () => {
         totalAmount: 1000,
         createdAt: new Date('2024-01-02T10:00:00Z'),
         items: [
-          { productId: 'p1', productNameSnapshot: 'محصول ۱', quantity: 2, totalPrice: 600 },
-          { productId: 'p2', productNameSnapshot: 'محصول ۲', quantity: 1, totalPrice: 400 },
+          {
+            productId: 'p1',
+            productNameSnapshot: 'محصول ۱',
+            quantity: 2,
+            totalPrice: 600,
+          },
+          {
+            productId: 'p2',
+            productNameSnapshot: 'محصول ۲',
+            quantity: 1,
+            totalPrice: 400,
+          },
         ],
       }),
       makeOrder({
@@ -57,8 +67,18 @@ describe('DashboardService', () => {
         totalAmount: 500,
         createdAt: new Date('2024-01-02T18:00:00Z'),
         items: [
-          { productId: 'p1', productNameSnapshot: 'محصول ۱', quantity: 1, totalPrice: 300 },
-          { productId: 'p3', productNameSnapshot: 'محصول ۳', quantity: 1, totalPrice: 200 },
+          {
+            productId: 'p1',
+            productNameSnapshot: 'محصول ۱',
+            quantity: 1,
+            totalPrice: 300,
+          },
+          {
+            productId: 'p3',
+            productNameSnapshot: 'محصول ۳',
+            quantity: 1,
+            totalPrice: 200,
+          },
         ],
       }),
       makeOrder({
@@ -76,7 +96,10 @@ describe('DashboardService', () => {
       { id: 'p1', name: 'محصول ۱', slug: 'product-1', imageUrl: '/p1.jpg' },
     ]);
 
-    const stats = await service.getStats({ from: '2024-01-01', to: '2024-01-31' });
+    const stats = await service.getStats({
+      from: '2024-01-01',
+      to: '2024-01-31',
+    });
 
     expect(stats.range).toEqual({ from: '2024-01-01', to: '2024-01-31' });
     expect(stats.summary).toEqual({
@@ -97,7 +120,9 @@ describe('DashboardService', () => {
     expect(stats.bestSellingProducts).toHaveLength(3);
 
     expect(stats.salesOverTime).toHaveLength(31);
-    const jan2 = stats.salesOverTime.find((point) => point.date === '2024-01-02');
+    const jan2 = stats.salesOverTime.find(
+      (point) => point.date === '2024-01-02',
+    );
     expect(jan2).toEqual({ date: '2024-01-02', orders: 2, revenue: 1500 });
 
     expect(stats.statusBreakdown).toEqual(

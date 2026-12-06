@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import * as crypto from 'crypto';
 import { CartItem } from './cart-item.entity';
 import { Product } from '../products/product.entity';
 import { ProductsService } from '../products/products.service';
@@ -39,29 +40,42 @@ export class CartService {
     addToCartDto: AddToCartDto,
   ): Promise<CartItemResponse> {
     const quantity = addToCartDto.quantity ?? 1;
-    const product = await this.getAvailableProduct(addToCartDto.productId);
+    await this.getAvailableProduct(addToCartDto.productId);
 
-    const existing = await this.cartItemRepository.findOne({
+    // Single atomic upsert: concurrent adds for the same user/product can no
+    // longer create duplicate rows or lose increments (unique key backs it).
+    await this.cartItemRepository.manager.query(
+      'INSERT INTO `cart_items` (`id`, `userId`, `productId`, `quantity`, `createdAt`, `updatedAt`) ' +
+        'VALUES (?, ?, ?, ?, NOW(6), NOW(6)) ' +
+        'ON DUPLICATE KEY UPDATE `quantity` = `quantity` + VALUES(`quantity`)',
+      [crypto.randomUUID(), userId, addToCartDto.productId, quantity],
+    );
+
+    const item = await this.cartItemRepository.findOne({
       where: { userId, productId: addToCartDto.productId },
       relations: { product: true },
     });
 
-    const nextQuantity = (existing?.quantity ?? 0) + quantity;
-    this.assertStock(product, nextQuantity);
-
-    if (existing) {
-      existing.quantity = nextQuantity;
-      const saved = await this.cartItemRepository.save(existing);
-      return this.toResponse({ ...saved, product });
+    if (!item || !item.product) {
+      throw new NotFoundException('محصول یافت نشد');
     }
 
-    const cartItem = this.cartItemRepository.create({
-      userId,
-      productId: addToCartDto.productId,
-      quantity,
-    });
-    const saved = await this.cartItemRepository.save(cartItem);
-    return this.toResponse({ ...saved, product });
+    if (item.quantity > item.product.stock) {
+      const clamped = Math.max(item.product.stock, 0);
+      if (clamped === 0) {
+        await this.cartItemRepository.delete({ id: item.id, userId });
+        throw new BadRequestException('این محصول موجود نیست');
+      }
+      await this.cartItemRepository.update(
+        { id: item.id, userId },
+        { quantity: clamped },
+      );
+      throw new BadRequestException(
+        `بیشترین تعداد قابل خرید ${clamped} عدد است`,
+      );
+    }
+
+    return this.toResponse(item);
   }
 
   async updateCartItem(
@@ -80,9 +94,12 @@ export class CartService {
 
     this.assertStock(cartItem.product, updateCartItemDto.quantity);
 
+    await this.cartItemRepository.update(
+      { id: cartItem.id, userId },
+      { quantity: updateCartItemDto.quantity },
+    );
     cartItem.quantity = updateCartItemDto.quantity;
-    const saved = await this.cartItemRepository.save(cartItem);
-    return this.toResponse({ ...saved, product: cartItem.product });
+    return this.toResponse(cartItem);
   }
 
   async removeFromCart(userId: string, cartItemId: string): Promise<void> {

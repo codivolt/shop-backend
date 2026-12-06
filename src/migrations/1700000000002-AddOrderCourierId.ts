@@ -18,8 +18,6 @@ export class AddOrderCourierId1700000000002 implements MigrationInterface {
     await queryRunner.query(
       `DROP INDEX \`IDX_orders_courierId\` ON \`orders\``,
     );
-    await queryRunner.query(
-      `ALTER TABLE \`orders\` DROP COLUMN \`courierId\``,
-    );
+    await queryRunner.query(`ALTER TABLE \`orders\` DROP COLUMN \`courierId\``);
   }
 }

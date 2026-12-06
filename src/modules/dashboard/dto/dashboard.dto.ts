@@ -19,6 +19,8 @@ export class DashboardQueryDto {
   })
   @IsOptional()
   @IsString()
-  @Matches(DATE_PATTERN, { message: 'تاریخ پایان باید در قالب YYYY-MM-DD باشد' })
+  @Matches(DATE_PATTERN, {
+    message: 'تاریخ پایان باید در قالب YYYY-MM-DD باشد',
+  })
   to?: string;
 }

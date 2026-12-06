@@ -3,11 +3,13 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
 @Entity('addresses')
+@Index('IDX_addresses_userId', ['userId'])
 export class Address {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

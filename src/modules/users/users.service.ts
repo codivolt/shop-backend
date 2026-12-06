@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, Like, Repository } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
 import { User, UserRole } from './users.entity';
 import { ReferralTier } from './referral-tier.entity';
 import { RefreshToken } from '../auth/refresh-token.entity';
@@ -25,6 +26,7 @@ import {
   normalizePhone,
   phoneLookupVariants,
 } from '../../common/utils/phone.util';
+import { isDuplicateEntryError } from '../../common/utils/typeorm-error.util';
 
 @Injectable()
 export class UsersService {
@@ -64,7 +66,14 @@ export class UsersService {
       passwordSetAt: new Date(),
     });
 
-    return this.stripPassword(await this.usersRepository.save(user));
+    try {
+      return this.stripPassword(await this.usersRepository.save(user));
+    } catch (error) {
+      if (isDuplicateEntryError(error)) {
+        throw new ConflictException('این ایمیل یا شماره تماس قبلاً ثبت شده است');
+      }
+      throw error;
+    }
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -106,7 +115,17 @@ export class UsersService {
       phoneVerifiedAt: new Date(),
     });
 
-    return this.stripPassword(await this.usersRepository.save(user));
+    try {
+      return this.stripPassword(await this.usersRepository.save(user));
+    } catch (error) {
+      // Two concurrent first-time verifications can both miss the lookup;
+      // the unique phone index decides the winner.
+      if (isDuplicateEntryError(error)) {
+        const winner = await this.findByPhone(normalizedPhone);
+        if (winner) return winner;
+      }
+      throw error;
+    }
   }
 
   async findByPhoneWithPassword(phone: string): Promise<User | null> {
@@ -211,19 +230,35 @@ export class UsersService {
       );
     }
 
+    // Column-scoped update: a full-entity save would overwrite fields changed
+    // concurrently by the user (phone/profile) with this request's snapshot.
+    const payload: Partial<User> = {};
+    if (data.firstName !== undefined) payload.firstName = data.firstName;
+    if (data.lastName !== undefined) payload.lastName = data.lastName;
+    if (data.avatarUrl !== undefined) payload.avatarUrl = data.avatarUrl;
+    if (data.role !== undefined) payload.role = data.role;
+    if (data.isActive !== undefined) payload.isActive = data.isActive;
     if (data.phone) {
-      data.phone = normalizePhone(data.phone);
+      payload.phone = normalizePhone(data.phone);
     }
 
     const passwordChanged = Boolean(data.password);
     const deactivated = data.isActive === false && user.isActive;
 
     if (passwordChanged) {
-      user.passwordSetAt = new Date();
+      // repository.update() skips entity hooks, so hash before writing.
+      payload.password = await bcrypt.hash(data.password as string, 10);
+      payload.passwordSetAt = new Date();
     }
 
-    this.usersRepository.merge(user, data);
-    const saved = this.stripPassword(await this.usersRepository.save(user));
+    if (Object.keys(payload).length > 0) {
+      await this.usersRepository.update(id, payload);
+    }
+
+    const saved = await this.findById(id);
+    if (!saved) {
+      throw new NotFoundException('کاربر یافت نشد');
+    }
 
     // An admin password reset or account deactivation must invalidate every
     // existing session of that user.
@@ -232,7 +267,7 @@ export class UsersService {
       await this.refreshTokensRepository.delete({ userId: id });
     }
 
-    return saved;
+    return this.stripPassword(saved);
   }
 
   async updateProfile(id: string, data: UpdateProfileDto): Promise<User> {
@@ -241,19 +276,24 @@ export class UsersService {
       throw new NotFoundException('کاربر یافت نشد');
     }
 
+    const payload: Partial<User> = {};
+    if (data.firstName !== undefined) payload.firstName = data.firstName;
+    if (data.lastName !== undefined) payload.lastName = data.lastName;
+    if (data.avatarUrl !== undefined) payload.avatarUrl = data.avatarUrl;
+
     if (data.phone) {
-      data.phone = normalizePhone(data.phone);
-    }
+      const normalizedPhone = normalizePhone(data.phone);
+      if (normalizedPhone !== user.phone) {
+        const phoneOwner = await this.findByPhone(normalizedPhone);
+        if (phoneOwner && phoneOwner.id !== id) {
+          throw new ConflictException('این شماره موبایل قبلاً ثبت شده است');
+        }
 
-    if (data.phone && data.phone !== user.phone) {
-      const phoneOwner = await this.findByPhone(data.phone);
-      if (phoneOwner && phoneOwner.id !== id) {
-        throw new ConflictException('این شماره موبایل قبلاً ثبت شده است');
+        if (!user.phone || user.email === `${user.phone}@phone.local`) {
+          payload.email = `${normalizedPhone}@phone.local`;
+        }
       }
-
-      if (!user.phone || user.email === `${user.phone}@phone.local`) {
-        user.email = `${data.phone}@phone.local`;
-      }
+      payload.phone = normalizedPhone;
     }
 
     if (data.nationalId && data.nationalId !== user.nationalId) {
@@ -265,10 +305,20 @@ export class UsersService {
       if (nationalIdOwner && nationalIdOwner.id !== id) {
         throw new ConflictException('این کد ملی قبلاً ثبت شده است');
       }
+      payload.nationalId = data.nationalId;
     }
 
-    this.usersRepository.merge(user, data);
-    return this.stripPassword(await this.usersRepository.save(user));
+    // `referralCode` in the profile payload is intentionally ignored: applying
+    // a referral is a separate, validated endpoint (POST /users/me/referral).
+    if (Object.keys(payload).length > 0) {
+      await this.usersRepository.update(id, payload);
+    }
+
+    const saved = await this.findById(id);
+    if (!saved) {
+      throw new NotFoundException('کاربر یافت نشد');
+    }
+    return saved;
   }
 
   private assertValidNationalId(value: string): void {
@@ -310,9 +360,12 @@ export class UsersService {
       }
     }
 
-    user.password = dto.newPassword;
-    user.passwordSetAt = new Date();
-    await this.usersRepository.save(user);
+    // repository.update() skips the hashing hook, so hash explicitly. Writing
+    // only the password columns also avoids clobbering concurrent profile edits.
+    await this.usersRepository.update(id, {
+      password: await bcrypt.hash(dto.newPassword, 10),
+      passwordSetAt: new Date(),
+    });
 
     await this.usersRepository.increment({ id }, 'tokenVersion', 1);
     await this.refreshTokensRepository.delete({ userId: id });
@@ -356,32 +409,43 @@ export class UsersService {
   }
 
   async applyReferralCode(userId: string, referralCode: string): Promise<void> {
-    const user = await this.usersRepository.findOne({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('کاربر یافت نشد');
-    }
+    await this.usersRepository.manager.transaction(async (manager) => {
+      const user = await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) {
+        throw new NotFoundException('کاربر یافت نشد');
+      }
 
-    if (user.referredBy) {
-      throw new BadRequestException('کد رفرال قبلاً برای این حساب ثبت شده است');
-    }
+      if (user.referredBy) {
+        throw new BadRequestException(
+          'کد رفرال قبلاً برای این حساب ثبت شده است',
+        );
+      }
 
-    if (user.referralCode === referralCode) {
-      throw new BadRequestException('نمی‌توانید کد رفرال خود را استفاده کنید');
-    }
+      if (user.referralCode === referralCode) {
+        throw new BadRequestException(
+          'نمی‌توانید کد رفرال خود را استفاده کنید',
+        );
+      }
 
-    const referrer = await this.usersRepository.findOne({
-      where: { referralCode },
+      const referrer = await manager.findOne(User, {
+        where: { referralCode },
+      });
+      if (!referrer) {
+        throw new BadRequestException('کد رفرال معتبر نیست');
+      }
+
+      if (referrer.id === userId) {
+        throw new BadRequestException(
+          'نمی‌توانید کد رفرال خود را استفاده کنید',
+        );
+      }
+
+      user.referredBy = referrer.id;
+      await manager.save(user);
     });
-    if (!referrer) {
-      throw new BadRequestException('کد رفرال معتبر نیست');
-    }
-
-    if (referrer.id === userId) {
-      throw new BadRequestException('نمی‌توانید کد رفرال خود را استفاده کنید');
-    }
-
-    user.referredBy = referrer.id;
-    await this.usersRepository.save(user);
   }
 
   async getReferralStats(): Promise<{

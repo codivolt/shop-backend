@@ -21,7 +21,10 @@ export class ReferralTier {
   @Column({ type: 'int', nullable: true })
   discountPercent?: number;
 
-  @ApiPropertyOptional({ example: 50000, description: 'مبلغ تخفیف ثابت (تومان)' })
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'مبلغ تخفیف ثابت (تومان)',
+  })
   @Column({ type: 'bigint', nullable: true })
   discountAmount?: number;
 

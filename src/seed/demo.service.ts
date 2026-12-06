@@ -5,7 +5,11 @@ import { User, UserRole } from '../modules/users/users.entity';
 import { Category } from '../modules/categories/category.entity';
 import { Brand } from '../modules/brands/brand.entity';
 import { Product } from '../modules/products/product.entity';
-import { Order, OrderStatus, PaymentStatus } from '../modules/orders/order.entity';
+import {
+  Order,
+  OrderStatus,
+  PaymentStatus,
+} from '../modules/orders/order.entity';
 import { OrderItem } from '../modules/orders/order-item.entity';
 import { Address } from '../modules/addresses/address.entity';
 import { DeliveryMethod } from '../modules/delivery/delivery-method.entity';
@@ -16,8 +20,16 @@ const CATEGORIES = [
   { slug: 'tobacco', name: 'توتون', description: 'توتون پیپ و قلیان' },
   { slug: 'cigarettes', name: 'سیگار', description: 'انواع سیگار' },
   { slug: 'cigars', name: 'سیگار برگ', description: 'سیگار برگ و کومانو' },
-  { slug: 'paper-filters', name: 'کاغذ و فیلتر', description: 'کاغذ پیپ و فیلتر' },
-  { slug: 'accessories', name: 'لوازم جانبی', description: 'فندک، زیرسیگاری و پیپ' },
+  {
+    slug: 'paper-filters',
+    name: 'کاغذ و فیلتر',
+    description: 'کاغذ پیپ و فیلتر',
+  },
+  {
+    slug: 'accessories',
+    name: 'لوازم جانبی',
+    description: 'فندک، زیرسیگاری و پیپ',
+  },
 ];
 
 const BRANDS = [
@@ -41,21 +53,111 @@ type ProductSeed = {
 };
 
 const PRODUCTS: ProductSeed[] = [
-  { sku: 'TOB-001', name: 'توتون پیپ دان هیل اورجینال ۵۰ گرمی', categorySlug: 'tobacco', brandSlug: 'dunhill', price: 1850000 },
-  { sku: 'TOB-002', name: 'توتون قلیان گلدن ویرجینیا ۲۵۰ گرمی', categorySlug: 'tobacco', brandSlug: 'golden-virginia', price: 2300000 },
-  { sku: 'TOB-003', name: 'توتون سیگار امریکن اسپیریت ۴۰ گرمی', categorySlug: 'tobacco', brandSlug: 'american-spirit', price: 3100000 },
-  { sku: 'CIG-001', name: 'سیگار مارلبورو رد ۲۰ عددی', categorySlug: 'cigarettes', brandSlug: 'marlboro', price: 950000 },
-  { sku: 'CIG-002', name: 'سیگار کمل بلو ۲۰ عددی', categorySlug: 'cigarettes', brandSlug: 'camel', price: 880000 },
-  { sku: 'CIG-003', name: 'سیگار داویدوف مگنوم ۲۰ عددی', categorySlug: 'cigarettes', brandSlug: 'davidoff', price: 1450000 },
-  { sku: 'CGR-001', name: 'سیگار برگ داویدوف نیکاراگوا', categorySlug: 'cigars', brandSlug: 'davidoff', price: 6800000 },
-  { sku: 'CGR-002', name: 'سیگار برگ کمل کلاسیک', categorySlug: 'cigars', brandSlug: 'camel', price: 4200000 },
-  { sku: 'PAP-001', name: 'کاغذ پیپ راو کلاسیک ۵۰ برگ', categorySlug: 'paper-filters', brandSlug: 'raw', price: 180000 },
-  { sku: 'PAP-002', name: 'کاغذ زیگزاگ ۱۰۰ برگ', categorySlug: 'paper-filters', brandSlug: 'zigzag', price: 150000 },
-  { sku: 'PAP-003', name: 'فیلتر سیگار ۱۰۰۰ عددی', categorySlug: 'paper-filters', brandSlug: 'generic', price: 320000 },
-  { sku: 'ACC-001', name: 'فندک زیپو مشکی', categorySlug: 'accessories', brandSlug: 'generic', price: 2100000 },
-  { sku: 'ACC-002', name: 'زیرسیگاری شیشه‌ای', categorySlug: 'accessories', brandSlug: 'generic', price: 750000 },
-  { sku: 'ACC-003', name: 'پیپ چوبی کلاسیک', categorySlug: 'accessories', brandSlug: 'generic', price: 1250000 },
-  { sku: 'ACC-004', name: 'فندک گازی قابل شارژ', categorySlug: 'accessories', brandSlug: 'generic', price: 450000 },
+  {
+    sku: 'TOB-001',
+    name: 'توتون پیپ دان هیل اورجینال ۵۰ گرمی',
+    categorySlug: 'tobacco',
+    brandSlug: 'dunhill',
+    price: 1850000,
+  },
+  {
+    sku: 'TOB-002',
+    name: 'توتون قلیان گلدن ویرجینیا ۲۵۰ گرمی',
+    categorySlug: 'tobacco',
+    brandSlug: 'golden-virginia',
+    price: 2300000,
+  },
+  {
+    sku: 'TOB-003',
+    name: 'توتون سیگار امریکن اسپیریت ۴۰ گرمی',
+    categorySlug: 'tobacco',
+    brandSlug: 'american-spirit',
+    price: 3100000,
+  },
+  {
+    sku: 'CIG-001',
+    name: 'سیگار مارلبورو رد ۲۰ عددی',
+    categorySlug: 'cigarettes',
+    brandSlug: 'marlboro',
+    price: 950000,
+  },
+  {
+    sku: 'CIG-002',
+    name: 'سیگار کمل بلو ۲۰ عددی',
+    categorySlug: 'cigarettes',
+    brandSlug: 'camel',
+    price: 880000,
+  },
+  {
+    sku: 'CIG-003',
+    name: 'سیگار داویدوف مگنوم ۲۰ عددی',
+    categorySlug: 'cigarettes',
+    brandSlug: 'davidoff',
+    price: 1450000,
+  },
+  {
+    sku: 'CGR-001',
+    name: 'سیگار برگ داویدوف نیکاراگوا',
+    categorySlug: 'cigars',
+    brandSlug: 'davidoff',
+    price: 6800000,
+  },
+  {
+    sku: 'CGR-002',
+    name: 'سیگار برگ کمل کلاسیک',
+    categorySlug: 'cigars',
+    brandSlug: 'camel',
+    price: 4200000,
+  },
+  {
+    sku: 'PAP-001',
+    name: 'کاغذ پیپ راو کلاسیک ۵۰ برگ',
+    categorySlug: 'paper-filters',
+    brandSlug: 'raw',
+    price: 180000,
+  },
+  {
+    sku: 'PAP-002',
+    name: 'کاغذ زیگزاگ ۱۰۰ برگ',
+    categorySlug: 'paper-filters',
+    brandSlug: 'zigzag',
+    price: 150000,
+  },
+  {
+    sku: 'PAP-003',
+    name: 'فیلتر سیگار ۱۰۰۰ عددی',
+    categorySlug: 'paper-filters',
+    brandSlug: 'generic',
+    price: 320000,
+  },
+  {
+    sku: 'ACC-001',
+    name: 'فندک زیپو مشکی',
+    categorySlug: 'accessories',
+    brandSlug: 'generic',
+    price: 2100000,
+  },
+  {
+    sku: 'ACC-002',
+    name: 'زیرسیگاری شیشه‌ای',
+    categorySlug: 'accessories',
+    brandSlug: 'generic',
+    price: 750000,
+  },
+  {
+    sku: 'ACC-003',
+    name: 'پیپ چوبی کلاسیک',
+    categorySlug: 'accessories',
+    brandSlug: 'generic',
+    price: 1250000,
+  },
+  {
+    sku: 'ACC-004',
+    name: 'فندک گازی قابل شارژ',
+    categorySlug: 'accessories',
+    brandSlug: 'generic',
+    price: 450000,
+  },
 ];
 
 function mulberry32(seed: number): () => number {
@@ -106,7 +208,9 @@ export class DemoSeedService {
     this.logger.log('دیتای نمونه با موفقیت وارد شد');
   }
 
-  private async ensureDeliveryMethod(manager: EntityManager): Promise<DeliveryMethod> {
+  private async ensureDeliveryMethod(
+    manager: EntityManager,
+  ): Promise<DeliveryMethod> {
     const existing = await manager.findOne(DeliveryMethod, {
       where: { name: 'پیک موتوری' },
     });
@@ -141,7 +245,10 @@ export class DemoSeedService {
     return manager.save(User, user);
   }
 
-  private async ensureAddress(manager: EntityManager, user: User): Promise<Address> {
+  private async ensureAddress(
+    manager: EntityManager,
+    user: User,
+  ): Promise<Address> {
     const existing = await manager.findOne(Address, {
       where: { userId: user.id },
     });
@@ -179,10 +286,14 @@ export class DemoSeedService {
     return ids;
   }
 
-  private async seedBrands(manager: EntityManager): Promise<Map<string, string>> {
+  private async seedBrands(
+    manager: EntityManager,
+  ): Promise<Map<string, string>> {
     const ids = new Map<string, string>();
     for (const brand of BRANDS) {
-      let entity = await manager.findOne(Brand, { where: { slug: brand.slug } });
+      let entity = await manager.findOne(Brand, {
+        where: { slug: brand.slug },
+      });
       if (!entity) {
         entity = manager.create(Brand, brand);
         entity = await manager.save(Brand, entity);

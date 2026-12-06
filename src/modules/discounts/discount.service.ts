@@ -4,13 +4,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { EntityManager, FindOptionsWhere, Like, Repository } from 'typeorm';
 import {
-  EntityManager,
-  FindOptionsWhere,
-  Like,
-  Repository,
-} from 'typeorm';
-import { DiscountCode, DiscountStatus, DiscountType } from './discount-code.entity';
+  DiscountCode,
+  DiscountStatus,
+  DiscountType,
+} from './discount-code.entity';
+import { DiscountUsage } from './discount-usage.entity';
 import {
   CreateDiscountCodeDto,
   UpdateDiscountCodeDto,
@@ -71,13 +71,13 @@ export class DiscountService {
     const pagination = resolvePagination(query);
     const search = query.search?.trim();
 
-    const where: FindOptionsWhere<DiscountCode>[] | FindOptionsWhere<DiscountCode> =
-      search
-        ? [
-            { code: Like(`%${search.toUpperCase()}%`) },
-            { description: Like(`%${search}%`) },
-          ]
-        : {};
+    const where:
+      FindOptionsWhere<DiscountCode>[] | FindOptionsWhere<DiscountCode> = search
+      ? [
+          { code: Like(`%${search.toUpperCase()}%`) },
+          { description: Like(`%${search}%`) },
+        ]
+      : {};
 
     if (query.status) {
       if (Array.isArray(where)) {
@@ -114,10 +114,19 @@ export class DiscountService {
   }
 
   async update(id: string, dto: UpdateDiscountCodeDto): Promise<DiscountCode> {
-    const discount = await this.findById(id);
+    await this.findById(id);
 
-    Object.assign(discount, dto);
-    return this.discountRepository.save(discount);
+    const payload: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(dto)) {
+      if (value === undefined) continue;
+      payload[key] = key === 'expiresAt' ? new Date(value as string) : value;
+    }
+
+    if (Object.keys(payload).length > 0) {
+      await this.discountRepository.update(id, payload);
+    }
+
+    return this.findById(id);
   }
 
   async delete(id: string): Promise<void> {
@@ -147,7 +156,8 @@ export class DiscountService {
 
   /**
    * Validates a discount code inside an optional transaction manager so order
-   * creation can price, discount and increment usage atomically.
+   * creation can price, discount and consume usage atomically. The authoritative
+   * limit checks happen in {@link consume}; reads here are only advisory.
    */
   async validate(
     dto: ValidateDiscountCodeDto,
@@ -175,8 +185,7 @@ export class DiscountService {
     }
 
     if (discount.expiresAt && new Date(discount.expiresAt) < new Date()) {
-      discount.status = DiscountStatus.EXPIRED;
-      await repository.save(discount);
+      await repository.update(discount.id, { status: DiscountStatus.EXPIRED });
       return {
         valid: false,
         discountAmount: 0,
@@ -185,13 +194,25 @@ export class DiscountService {
     }
 
     if (discount.usageLimit && discount.usedCount >= discount.usageLimit) {
-      discount.status = DiscountStatus.USED_UP;
-      await repository.save(discount);
+      await repository.update(discount.id, { status: DiscountStatus.USED_UP });
       return {
         valid: false,
         discountAmount: 0,
         message: 'محدودیت استفاده از کد تخفیف تمام شده است',
       };
+    }
+
+    if (dto.userId && discount.usageLimitPerUser) {
+      const usedByUser = await manager.getRepository(DiscountUsage).count({
+        where: { discountId: discount.id, userId: dto.userId },
+      });
+      if (usedByUser >= discount.usageLimitPerUser) {
+        return {
+          valid: false,
+          discountAmount: 0,
+          message: 'سقف استفاده شما از این کد تخفیف تکمیل شده است',
+        };
+      }
     }
 
     if (discount.minOrderAmount && dto.orderAmount < discount.minOrderAmount) {
@@ -222,17 +243,81 @@ export class DiscountService {
     return { valid: true, discount, discountAmount };
   }
 
-  async incrementUsage(
-    id: string,
+  /**
+   * Atomically reserves one usage for the given order. Locks the discount row
+   * so the per-user limit and the global counter cannot be raced.
+   */
+  async consume(
+    discount: DiscountCode,
+    userId: string,
+    orderId: string,
     manager: EntityManager = this.discountRepository.manager,
   ): Promise<void> {
-    const repository = manager.getRepository(DiscountCode);
-    await repository.increment({ id }, 'usedCount', 1);
+    const locked = await manager.findOne(DiscountCode, {
+      where: { id: discount.id },
+      lock: { mode: 'pessimistic_write' },
+    });
 
-    const discount = await repository.findOne({ where: { id } });
-    if (discount?.usageLimit && discount.usedCount >= discount.usageLimit) {
-      discount.status = DiscountStatus.USED_UP;
-      await repository.save(discount);
+    if (!locked || !locked.isActive) {
+      throw new BadRequestException('کد تخفیف معتبر نیست');
     }
+
+    const usageRepository = manager.getRepository(DiscountUsage);
+
+    if (locked.usageLimitPerUser) {
+      const usedByUser = await usageRepository.count({
+        where: { discountId: locked.id, userId },
+      });
+      if (usedByUser >= locked.usageLimitPerUser) {
+        throw new BadRequestException(
+          'سقف استفاده شما از این کد تخفیف تکمیل شده است',
+        );
+      }
+    }
+
+    const result = await manager.query<{ affectedRows?: number }>(
+      'UPDATE `discount_codes` ' +
+        'SET `usedCount` = `usedCount` + 1, ' +
+        '`status` = CASE WHEN `usageLimit` IS NOT NULL AND `usedCount` >= `usageLimit` THEN ? ELSE `status` END ' +
+        'WHERE `id` = ? AND (`usageLimit` IS NULL OR `usedCount` < `usageLimit`)',
+      [DiscountStatus.USED_UP, locked.id],
+    );
+
+    if (!result?.affectedRows) {
+      throw new BadRequestException('محدودیت استفاده از کد تخفیف تمام شده است');
+    }
+
+    await usageRepository.save(
+      usageRepository.create({ discountId: locked.id, userId, orderId }),
+    );
+  }
+
+  /**
+   * Returns a previously consumed usage (order cancelled/expired/deleted) so
+   * the global counter and the per-user quota stay accurate.
+   */
+  async revertUsage(
+    orderId: string,
+    manager: EntityManager = this.discountRepository.manager,
+  ): Promise<void> {
+    const usageRepository = manager.getRepository(DiscountUsage);
+    const usage = await usageRepository.findOne({
+      where: { orderId },
+      lock: { mode: 'pessimistic_write' },
+    });
+
+    if (!usage) {
+      return;
+    }
+
+    await usageRepository.delete({ id: usage.id });
+
+    await manager.query(
+      'UPDATE `discount_codes` ' +
+        'SET `usedCount` = GREATEST(`usedCount` - 1, 0), ' +
+        '`status` = CASE WHEN `status` = ? AND `isActive` = 1 THEN ? ELSE `status` END ' +
+        'WHERE `id` = ?',
+      [DiscountStatus.USED_UP, DiscountStatus.ACTIVE, usage.discountId],
+    );
   }
 }

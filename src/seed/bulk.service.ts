@@ -5,7 +5,11 @@ import { User, UserRole } from '../modules/users/users.entity';
 import { Category } from '../modules/categories/category.entity';
 import { Brand } from '../modules/brands/brand.entity';
 import { Product } from '../modules/products/product.entity';
-import { Order, OrderStatus, PaymentStatus } from '../modules/orders/order.entity';
+import {
+  Order,
+  OrderStatus,
+  PaymentStatus,
+} from '../modules/orders/order.entity';
 import { OrderItem } from '../modules/orders/order-item.entity';
 import { Address } from '../modules/addresses/address.entity';
 import { DeliveryMethod } from '../modules/delivery/delivery-method.entity';
@@ -112,7 +116,9 @@ export class BulkSeedService {
     return new Map(categories.map((category) => [category.slug, category.id]));
   }
 
-  private async getBrandIds(manager: EntityManager): Promise<Map<string, string>> {
+  private async getBrandIds(
+    manager: EntityManager,
+  ): Promise<Map<string, string>> {
     const brands = await manager.find(Brand);
     return new Map(brands.map((brand) => [brand.slug, brand.id]));
   }
@@ -211,7 +217,7 @@ export class BulkSeedService {
 
     for (let index = 0; index < rows.length; index += INSERT_CHUNK) {
       const chunk = rows.slice(index, index + INSERT_CHUNK);
-      await manager.insert(Product, chunk as any);
+      await manager.insert(Product, chunk);
     }
 
     this.logger.log(`${rows.length} محصول انبوه ایجاد شد`);
@@ -246,7 +252,11 @@ export class BulkSeedService {
 
       const itemCount = 1 + Math.floor(random() * 3);
       const chosen = new Set<number>();
-      const items: Array<{ product: Product; quantity: number; totalPrice: number }> = [];
+      const items: Array<{
+        product: Product;
+        quantity: number;
+        totalPrice: number;
+      }> = [];
       let subtotal = 0;
 
       while (chosen.size < itemCount) {

@@ -36,7 +36,8 @@ export class AuditInterceptor implements NestInterceptor {
           void this.audit.record({
             userId: user?.id ?? null,
             userName: user
-              ? [user.firstName, user.lastName].filter(Boolean).join(' ') || null
+              ? [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+                null
               : null,
             userPhone: user?.phone ?? null,
             userRole: user?.role ?? null,
