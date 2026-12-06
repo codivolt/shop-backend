@@ -30,6 +30,8 @@ import { UsersService } from './users.service';
 import { CreateUserDto, UpdateUserDto } from './dto/create-user.dto';
 import { UserQueryDto } from './dto/user-query.dto';
 import { User, UserRole } from './users.entity';
+import { AddressesService } from '../addresses/addresses.service';
+import { Address } from '../addresses/address.entity';
 import { ReferralTier } from './referral-tier.entity';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import { ApiPaginatedResponse } from '../../common/decorators/api-paginated-response.decorator';
@@ -50,6 +52,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly storage: StorageService,
+    private readonly addressesService: AddressesService,
   ) {}
 
   @Post()
@@ -176,6 +179,20 @@ export class UsersController {
       throw new NotFoundException('کاربر یافت نشد');
     }
     return user;
+  }
+
+  @Get(':id/addresses')
+  @ApiOperation({ summary: 'آدرس‌های یک کاربر (فقط ادمین)' })
+  @ApiParam({ name: 'id', description: 'شناسه کاربر' })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.USERS_VIEW)
+  async findAddresses(@Param('id') id: string): Promise<Address[]> {
+    const result = await this.addressesService.findAllByUser(id, {
+      page: 1,
+      limit: 50,
+    } as any);
+    return result.data;
   }
 
   @Put(':id')

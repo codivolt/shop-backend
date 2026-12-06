@@ -54,6 +54,14 @@ export class Address {
   @Column({ type: 'varchar', length: 20, nullable: true })
   postalCode: string;
 
+  @ApiPropertyOptional({ example: 35.6892, description: 'عرض جغرافیایی' })
+  @Column({ type: 'float', nullable: true })
+  latitude: number | null;
+
+  @ApiPropertyOptional({ example: 51.389, description: 'طول جغرافیایی' })
+  @Column({ type: 'float', nullable: true })
+  longitude: number | null;
+
   @ApiProperty({ example: 'ایران', description: 'کشور' })
   @Column({ type: 'varchar', length: 100, default: 'ایران' })
   country: string;

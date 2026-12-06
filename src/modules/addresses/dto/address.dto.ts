@@ -1,5 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsOptional, IsNotEmpty, IsBoolean } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsNotEmpty,
+  IsBoolean,
+  IsNumber,
+} from 'class-validator';
 
 export class CreateAddressDto {
   @ApiPropertyOptional({ example: 'خانه', description: 'عنوان آدرس' })
@@ -49,6 +55,16 @@ export class CreateAddressDto {
   @IsBoolean()
   @IsOptional()
   isDefault?: boolean;
+
+  @ApiPropertyOptional({ example: 35.6892, description: 'عرض جغرافیایی' })
+  @IsNumber()
+  @IsOptional()
+  latitude?: number | null;
+
+  @ApiPropertyOptional({ example: 51.389, description: 'طول جغرافیایی' })
+  @IsNumber()
+  @IsOptional()
+  longitude?: number | null;
 }
 
 export class UpdateAddressDto {
@@ -99,4 +115,14 @@ export class UpdateAddressDto {
   @IsBoolean()
   @IsOptional()
   isDefault?: boolean;
+
+  @ApiPropertyOptional({ example: 35.6892, description: 'عرض جغرافیایی' })
+  @IsNumber()
+  @IsOptional()
+  latitude?: number | null;
+
+  @ApiPropertyOptional({ example: 51.389, description: 'طول جغرافیایی' })
+  @IsNumber()
+  @IsOptional()
+  longitude?: number | null;
 }

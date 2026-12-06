@@ -28,6 +28,7 @@ import { StorageModule } from './modules/storage/storage.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuditInterceptor } from './modules/audit/audit.interceptor';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { SeoPagesModule } from './modules/seo-pages/seo-pages.module';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
     StorageModule,
     AuditModule,
     DashboardModule,
+    SeoPagesModule,
   ],
   controllers: [AppController],
   providers: [
