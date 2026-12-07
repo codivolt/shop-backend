@@ -481,8 +481,10 @@ export class ProductsService {
     const rows = await this.productsRepository
       .createQueryBuilder('p')
       .select(['p.id', 'p.name', 'p.slug', 'p.categoryId', 'p.brandId'])
-      .leftJoinAndSelect('p.category', 'category')
-      .leftJoinAndSelect('p.brand', 'brand')
+      .leftJoin('p.category', 'category')
+      .addSelect(['category.id', 'category.name'])
+      .leftJoin('p.brand', 'brand')
+      .addSelect(['brand.id', 'brand.name'])
       .where('p.name LIKE :term OR p.sku LIKE :term', { term: `${term}%` })
       .andWhere('p.isActive = :isActive', { isActive: true })
       .orderBy('p.createdAt', 'DESC')

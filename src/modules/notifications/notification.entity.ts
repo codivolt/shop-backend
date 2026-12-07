@@ -3,9 +3,12 @@ import {
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
+  Index,
 } from 'typeorm';
 
 @Entity('notifications')
+@Index('IDX_notifications_createdAt', ['createdAt'])
+@Index('IDX_notifications_read', ['read'])
 export class Notification {
   @PrimaryGeneratedColumn('uuid')
   id: string;

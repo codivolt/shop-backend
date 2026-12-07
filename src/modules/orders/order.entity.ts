@@ -34,6 +34,12 @@ export enum PaymentStatus {
 @Index('UQ_orders_user_client_request', ['userId', 'clientRequestId'], {
   unique: true,
 })
+@Index('IDX_orders_createdAt', ['createdAt'])
+@Index('IDX_orders_status_createdAt', ['status', 'createdAt'])
+@Index('IDX_orders_payment_createdAt', ['paymentStatus', 'createdAt'])
+@Index('IDX_orders_user_createdAt', ['userId', 'createdAt'])
+@Index('IDX_orders_orderCode', ['orderCode'])
+@Index('IDX_orders_courierId', ['courierId'])
 export class Order {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

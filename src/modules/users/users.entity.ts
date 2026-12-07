@@ -5,6 +5,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
@@ -33,6 +34,7 @@ function generateReferralCode(): string {
 }
 
 @Entity('users')
+@Index('IDX_users_createdAt', ['createdAt'])
 export class User {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

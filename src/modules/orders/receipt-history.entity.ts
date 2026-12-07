@@ -3,6 +3,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
@@ -16,6 +17,7 @@ export enum ReceiptHistoryStatus {
 }
 
 @Entity('receipt_histories')
+@Index('IDX_receipt_histories_order_createdAt', ['orderId', 'createdAt'])
 export class ReceiptHistory {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

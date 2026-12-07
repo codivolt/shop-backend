@@ -24,6 +24,14 @@ import { slugify } from '../../common/utils/slug.util';
 @Index(['isActive'])
 @Index(['categoryId'])
 @Index(['brandId'])
+@Index('IDX_products_active_createdAt', ['isActive', 'createdAt'])
+@Index('IDX_products_category_createdAt', ['categoryId', 'createdAt'])
+@Index('IDX_products_brand_createdAt', ['brandId', 'createdAt'])
+@Index('IDX_products_featured_active_createdAt', [
+  'isFeatured',
+  'isActive',
+  'createdAt',
+])
 export class Product {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',

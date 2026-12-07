@@ -84,7 +84,24 @@ export class DashboardService {
   async getStats(query: DashboardQueryDto): Promise<DashboardStats> {
     const { from, to, fromStr, toStr } = this.resolveRange(query);
 
+    // Only the columns used below are loaded; the orders table has several
+    // text columns (address, receipt, rejection reason) that would otherwise
+    // be transferred for every order in the range.
     const orders = await this.ordersRepository.find({
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        paymentStatus: true,
+        totalAmount: true,
+        createdAt: true,
+        items: {
+          productId: true,
+          productNameSnapshot: true,
+          quantity: true,
+          totalPrice: true,
+        },
+      },
       where: { createdAt: Between(from, to) },
       relations: { items: true },
     });
