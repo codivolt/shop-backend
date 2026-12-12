@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsString,
   IsUUID,
@@ -10,12 +10,22 @@ import {
   IsOptional,
   IsEnum,
   IsInt,
+  IsNotEmpty,
+  Matches,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
-import { OrderStatus, PaymentStatus } from '../order.entity';
+import {
+  OrderChannel,
+  OrderStatus,
+  PaymentStatus,
+} from '../order.entity';
 import { PaginationDto } from '../../../common/dto/pagination.dto';
+import { normalizePhone } from '../../../common/utils/phone.util';
+
+const PHONE_PATTERN = /^(?:\+98|0098|98|0)?9\d{9}$/;
+const PHONE_MESSAGE = 'شماره موبایل معتبر نیست';
 
 export class CourierDeliverDto {
   @ApiProperty({
@@ -112,6 +122,107 @@ export class CreateOrderDto {
   items: CreateOrderItemDto[];
 }
 
+export enum PosPaymentMethod {
+  CASH = 'cash',
+  CARD = 'card',
+}
+
+export class CreatePosOrderItemDto {
+  @ApiProperty({
+    example: '550e8400-e29b-41d4-a716-446655440003',
+    description: 'شناسه محصول',
+  })
+  @IsUUID()
+  productId: string;
+
+  @ApiProperty({ example: 1, description: 'تعداد' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  quantity: number;
+}
+
+export class CreatePosCustomerDto {
+  @ApiProperty({ example: 'علی', description: 'نام مشتری' })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  firstName: string;
+
+  @ApiPropertyOptional({ example: 'احمدی', description: 'نام خانوادگی' })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  lastName?: string;
+
+  @ApiProperty({ example: '09123456789', description: 'شماره موبایل مشتری' })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? normalizePhone(value) : value,
+  )
+  @IsString()
+  @Matches(PHONE_PATTERN, { message: PHONE_MESSAGE })
+  phone: string;
+}
+
+export class CreatePosOrderDto {
+  @ApiPropertyOptional({
+    example: '550e8400-e29b-41d4-a716-446655440002',
+    description: 'شناسه مشتری انتخاب‌شده',
+  })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
+  @ApiProperty({
+    type: [CreatePosOrderItemDto],
+    description: 'اقلام فروش حضوری',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => CreatePosOrderItemDto)
+  items: CreatePosOrderItemDto[];
+
+  @ApiPropertyOptional({ description: 'نام مشتری (اختیاری)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  customerName?: string;
+
+  @ApiPropertyOptional({ description: 'شماره تماس مشتری (اختیاری)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  customerPhone?: string;
+
+  @ApiProperty({
+    example: 'cash',
+    enum: PosPaymentMethod,
+    description: 'روش پرداخت حضوری',
+  })
+  @IsEnum(PosPaymentMethod)
+  paymentMethod: PosPaymentMethod;
+
+  @ApiPropertyOptional({
+    example: 50000,
+    description: 'تخفیف دستی (تومان)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(999999999)
+  discountAmount?: number;
+}
+
 export class UpdateOrderStatusDto {
   @ApiProperty({
     example: 'processing',
@@ -155,4 +266,9 @@ export class OrderQueryDto extends PaginationDto {
   @IsOptional()
   @IsUUID()
   userId?: string;
+
+  @ApiPropertyOptional({ enum: OrderChannel })
+  @IsOptional()
+  @IsEnum(OrderChannel)
+  channel?: OrderChannel;
 }

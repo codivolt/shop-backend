@@ -6,12 +6,15 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  JoinColumn,
+  ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { UserPermission } from '../permissions/user-permission.entity';
+import { Store } from '../stores/store.entity';
 
 export enum UserRole {
   CUSTOMER = 'customer',
@@ -35,6 +38,7 @@ function generateReferralCode(): string {
 
 @Entity('users')
 @Index('IDX_users_createdAt', ['createdAt'])
+@Index('IDX_users_storeId', ['storeId'])
 export class User {
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',
@@ -42,6 +46,17 @@ export class User {
   })
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @ApiPropertyOptional({
+    description: 'مغازه‌ای که این کاربر به آن تعلق دارد',
+    nullable: true,
+  })
+  @Column({ type: 'char', length: 36, nullable: true })
+  storeId: string | null;
+
+  @ManyToOne(() => Store, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'storeId' })
+  store?: Store | null;
 
   @ApiProperty({ example: 'ali@example.com', description: 'ایمیل' })
   @Column({ type: 'varchar', length: 255, unique: true })

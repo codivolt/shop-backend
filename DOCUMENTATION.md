@@ -615,43 +615,11 @@ USER node
 CMD ["node", "dist/main.js"]
 ```
 
-### Docker Compose (`docker-compose.yml`)
-```yaml
-version: '3.8'
-services:
-  app:
-    build: ./back
-    ports:
-      - "3000:3000"
-    env_file: ./back/.env
-    depends_on:
-      - mysql
-      - redis
-    restart: unless-stopped
-
-  mysql:
-    image: mysql:8.0
-    environment:
-      MYSQL_ROOT_PASSWORD: secret
-      MYSQL_DATABASE: cigarshop
-    volumes:
-      - mysql_data:/var/lib/mysql
-    ports:
-      - "3306:3306"
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    restart: unless-stopped
-
-volumes:
-  mysql_data:
-  redis_data:
-```
+### Docker Compose
+See the root `docker-compose.yml`. MySQL, Redis and MinIO are expected to run
+natively on the host (the app reaches them via `host.docker.internal`); the
+containers are stateless, and the only host-mounted path is `./logs`, so
+database, cache, uploads and logs survive killing or recreating containers.
 
 ### PM2 (Production Process Manager)
 ```bash

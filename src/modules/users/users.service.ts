@@ -12,6 +12,7 @@ import { User, UserRole } from './users.entity';
 import { ReferralTier } from './referral-tier.entity';
 import { RefreshToken } from '../auth/refresh-token.entity';
 import { VerificationCode } from '../auth/verification-code.entity';
+import { Store } from '../stores/store.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UserQueryDto } from './dto/user-query.dto';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
@@ -44,11 +45,14 @@ export class UsersService {
     private refreshTokensRepository: Repository<RefreshToken>,
     @InjectRepository(VerificationCode)
     private verificationCodesRepository: Repository<VerificationCode>,
+    @InjectRepository(Store)
+    private storesRepository: Repository<Store>,
   ) {}
 
   async create(
     createUserDto: CreateUserDto,
     currentUserRole: UserRole,
+    storeId?: string | null,
   ): Promise<User> {
     const existing = await this.findByEmail(createUserDto.email);
     if (existing) {
@@ -67,6 +71,7 @@ export class UsersService {
 
     const user = this.usersRepository.create({
       ...createUserDto,
+      storeId: await this.resolveStoreId(storeId ?? createUserDto.storeId),
       phone: createUserDto.phone
         ? normalizePhone(createUserDto.phone)
         : createUserDto.phone,
@@ -152,15 +157,21 @@ export class UsersService {
   async findById(id: string): Promise<User | null> {
     return this.usersRepository.findOne({
       where: { id },
-      relations: { permissions: { permission: true } },
+      relations: { permissions: { permission: true }, store: true },
     });
   }
 
-  async findAll(query: UserQueryDto): Promise<PaginatedResponse<User>> {
+  async findAll(
+    query: UserQueryDto,
+    storeId?: string | null,
+  ): Promise<PaginatedResponse<User>> {
     const pagination = resolvePagination(query);
     const search = query.search?.trim();
 
     const baseWhere: FindOptionsWhere<User> = {};
+    if (storeId) {
+      baseWhere.storeId = storeId;
+    }
     if (query.role) {
       baseWhere.role = query.role;
     }
@@ -179,6 +190,7 @@ export class UsersService {
 
     const [data, total] = await this.usersRepository.findAndCount({
       where,
+      relations: { store: true },
       skip: pagination.skip,
       take: pagination.limit,
       order: { createdAt: 'DESC' },
@@ -205,9 +217,10 @@ export class UsersService {
     data: Partial<User>,
     currentUserRole: UserRole,
     currentUserId?: string,
+    storeId?: string | null,
   ): Promise<User> {
     const user = await this.findById(id);
-    if (!user) {
+    if (!user || (storeId && user.storeId !== storeId)) {
       throw new NotFoundException('کاربر یافت نشد');
     }
 
@@ -233,6 +246,17 @@ export class UsersService {
       }
     }
 
+    // Only a super admin may move a user between stores; otherwise an admin
+    // could reassign users to another store by tampering with the request.
+    if (
+      currentUserRole !== UserRole.SUPER_ADMIN &&
+      data.storeId !== undefined
+    ) {
+      throw new BadRequestException(
+        'فقط مدیر فوق العاده می‌تواند مغازهٔ کاربر را تغییر دهد',
+      );
+    }
+
     // Column-scoped update: a full-entity save would overwrite fields changed
     // concurrently by the user (phone/profile) with this request's snapshot.
     const payload: Partial<User> = {};
@@ -240,6 +264,7 @@ export class UsersService {
     if (data.lastName !== undefined) payload.lastName = data.lastName;
     if (data.avatarUrl !== undefined) payload.avatarUrl = data.avatarUrl;
     if (data.role !== undefined) payload.role = data.role;
+    if (data.storeId !== undefined) payload.storeId = data.storeId;
     if (data.isActive !== undefined) payload.isActive = data.isActive;
     if (data.phone) {
       const normalizedPhone = normalizePhone(data.phone);
@@ -531,8 +556,14 @@ export class UsersService {
     await this.usersRepository.increment({ id }, 'tokenVersion', 1);
   }
 
-  async remove(id: string, currentUserRole: UserRole): Promise<void> {
-    const user = await this.usersRepository.findOne({ where: { id } });
+  async remove(
+    id: string,
+    currentUserRole: UserRole,
+    storeId?: string | null,
+  ): Promise<void> {
+    const user = await this.usersRepository.findOne({
+      where: storeId ? { id, storeId } : { id },
+    });
     if (!user) {
       throw new NotFoundException('کاربر یافت نشد');
     }
@@ -665,6 +696,20 @@ export class UsersService {
 
   async deleteReferralTier(id: string): Promise<void> {
     await this.referralTierRepository.delete(id);
+  }
+
+  private async resolveStoreId(storeId?: string | null): Promise<string> {
+    if (storeId) return storeId;
+    const store = await this.storesRepository.findOne({
+      where: { isActive: true },
+      order: { createdAt: 'ASC' },
+    });
+    if (!store) {
+      throw new BadRequestException(
+        'هیچ مغازه فعالی وجود ندارد؛ ابتدا یک مغازه بسازید',
+      );
+    }
+    return store.id;
   }
 
   private stripPassword(user: User): User {

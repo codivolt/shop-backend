@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -13,13 +14,20 @@ import {
   SelectQueryBuilder,
 } from 'typeorm';
 import * as crypto from 'crypto';
-import { Order, OrderStatus, PaymentStatus } from './order.entity';
+import {
+  Order,
+  OrderChannel,
+  OrderStatus,
+  PaymentStatus,
+} from './order.entity';
 import { OrderItem } from './order-item.entity';
 import { ReceiptHistory, ReceiptHistoryStatus } from './receipt-history.entity';
 import { Address } from '../addresses/address.entity';
 import { Product } from '../products/product.entity';
 import {
   CreateOrderDto,
+  CreatePosCustomerDto,
+  CreatePosOrderDto,
   OrderQueryDto,
   UpdateOrderStatusDto,
   UpdatePaymentStatusDto,
@@ -37,6 +45,9 @@ import { DiscountService } from '../discounts/discount.service';
 import { PaymentAccount } from '../payment-accounts/payment-account.entity';
 import { DeliveryMethod } from '../delivery/delivery-method.entity';
 import { User, UserRole } from '../users/users.entity';
+import { Store } from '../stores/store.entity';
+import { UsersService } from '../users/users.service';
+import { normalizePhone } from '../../common/utils/phone.util';
 import {
   isDuplicateEntryError,
   isLockError,
@@ -73,8 +84,11 @@ export class OrdersService {
     private readonly orderItemsRepository: Repository<OrderItem>,
     @InjectRepository(ReceiptHistory)
     private readonly receiptHistoryRepository: Repository<ReceiptHistory>,
+    @InjectRepository(Store)
+    private readonly storesRepository: Repository<Store>,
     private readonly notificationsService: NotificationsService,
     private readonly discountService: DiscountService,
+    private readonly usersService: UsersService,
   ) {}
 
   private generateOrderCode(): string {
@@ -105,7 +119,12 @@ export class OrdersService {
     }
   }
 
-  async create(userId: string, createOrderDto: CreateOrderDto): Promise<Order> {
+  async create(
+    userId: string,
+    createOrderDto: CreateOrderDto,
+    storeId?: string | null,
+  ): Promise<Order> {
+    const resolvedStoreId = await this.resolveStoreId(storeId);
     const clientRequestId = createOrderDto.clientRequestId?.trim() || null;
 
     if (clientRequestId) {
@@ -138,6 +157,7 @@ export class OrdersService {
             userId,
             createOrderDto,
             clientRequestId,
+            resolvedStoreId,
             quantities,
             productIds,
           ),
@@ -174,11 +194,213 @@ export class OrdersService {
     return created;
   }
 
+  async createPosCustomer(
+    createPosCustomerDto: CreatePosCustomerDto,
+    storeId?: string | null,
+  ): Promise<User> {
+    const resolvedStoreId = await this.resolveStoreId(storeId);
+    const phone = normalizePhone(createPosCustomerDto.phone);
+    const existing = await this.usersService.findByPhone(phone);
+    if (existing) {
+      if (existing.storeId !== resolvedStoreId) {
+        throw new ConflictException('این شماره در مغازه دیگری ثبت شده است');
+      }
+      return existing;
+    }
+
+    try {
+      return await this.usersService.create(
+        {
+          email: `pos-${crypto.randomUUID()}@phone.local`,
+          password: crypto.randomBytes(16).toString('hex'),
+          firstName: createPosCustomerDto.firstName.trim(),
+          lastName: createPosCustomerDto.lastName?.trim() || undefined,
+          phone,
+          role: UserRole.CUSTOMER,
+          isActive: true,
+        },
+        UserRole.ADMIN,
+        resolvedStoreId,
+      );
+    } catch (error) {
+      // Two cashiers can create the same phone at the same time; the unique
+      // phone index decides the winner, and the loser reuses that customer.
+      if (error instanceof ConflictException) {
+        const winner = await this.usersService.findByPhone(phone);
+        if (winner) return winner;
+      }
+      throw error;
+    }
+  }
+
+  async searchPosCustomers(
+    term: string,
+    storeId?: string | null,
+  ): Promise<User[]> {
+    const search = term.trim();
+    if (search.length < 2) return [];
+    const resolvedStoreId = await this.resolveStoreId(storeId);
+
+    return this.ordersRepository.manager
+      .getRepository(User)
+      .createQueryBuilder('user')
+      .where('user.isActive = :isActive', { isActive: true })
+      .andWhere('user.storeId = :storeId', { storeId: resolvedStoreId })
+      .andWhere(
+        '(user.firstName LIKE :term OR user.lastName LIKE :term OR user.phone LIKE :term OR user.email LIKE :term)',
+        { term: `%${search}%` },
+      )
+      .orderBy('user.createdAt', 'DESC')
+      .take(10)
+      .getMany();
+  }
+
+  async createPosSale(
+    adminUserId: string,
+    createPosOrderDto: CreatePosOrderDto,
+    storeId?: string | null,
+  ): Promise<Order> {
+    const resolvedStoreId = await this.resolveStoreId(storeId);
+    const quantities = new Map<string, number>();
+    for (const item of createPosOrderDto.items) {
+      quantities.set(
+        item.productId,
+        (quantities.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+    const productIds = [...quantities.keys()].sort();
+
+    const created = await this.withDeadlockRetry(() =>
+      this.dataSource.transaction(async (manager) => {
+        const customer = createPosOrderDto.customerId
+          ? await manager.findOne(User, {
+              where: { id: createPosOrderDto.customerId },
+            })
+          : null;
+        if (createPosOrderDto.customerId && !customer) {
+          throw new NotFoundException('مشتری انتخاب‌شده یافت نشد');
+        }
+        if (customer && customer.storeId !== resolvedStoreId) {
+          throw new BadRequestException('مشتری انتخاب‌شده به این مغازه تعلق ندارد');
+        }
+
+        const orderItems: OrderItem[] = [];
+        let subtotal = 0;
+
+        for (const productId of productIds) {
+          const quantity = quantities.get(productId) ?? 0;
+          if (quantity <= 0) continue;
+
+          const product = await manager.findOne(Product, {
+            where: { id: productId, storeId: resolvedStoreId },
+            lock: { mode: 'pessimistic_write' },
+          });
+
+          if (!product) {
+            throw new NotFoundException('محصول فروش یافت نشد');
+          }
+          if (!product.isActive) {
+            throw new BadRequestException(`محصول «${product.name}» غیرفعال است`);
+          }
+          if (product.stock < quantity) {
+            throw new BadRequestException(
+              `موجودی محصول «${product.name}» کافی نیست`,
+            );
+          }
+
+          const unitPrice = Number(product.price);
+          const totalPrice = unitPrice * quantity;
+          product.stock -= quantity;
+          await manager.save(product);
+
+          subtotal += totalPrice;
+          orderItems.push(
+            manager.create(OrderItem, {
+              productId,
+              productNameSnapshot: product.name,
+              unitPrice,
+              quantity,
+              totalPrice,
+            }),
+          );
+        }
+
+        const discountAmount = Math.min(
+          Math.max(0, createPosOrderDto.discountAmount ?? 0),
+          subtotal,
+        );
+
+        const customerName =
+          createPosOrderDto.customerName?.trim() ||
+          [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') ||
+          'مشتری حضوری';
+
+        const order = manager.create(Order, {
+          storeId: resolvedStoreId,
+          userId: customer?.id ?? null,
+          addressId: null,
+          deliveryMethodId: null,
+          deliveryPrice: 0,
+          orderCode: this.generateOrderCode(),
+          customerName,
+          customerPhone:
+            createPosOrderDto.customerPhone?.trim() ||
+            customer?.phone ||
+            null,
+          customerAddress: null,
+          paymentMethod: createPosOrderDto.paymentMethod,
+          paymentStatus: PaymentStatus.PAID,
+          status: OrderStatus.DELIVERED,
+          channel: OrderChannel.POS,
+          receiptDeadline: null,
+          discountAmount,
+          totalAmount: subtotal - discountAmount,
+        });
+        const savedOrder = await manager.save(order);
+
+        for (const item of orderItems) {
+          item.orderId = savedOrder.id;
+        }
+        await manager.save(orderItems);
+
+        const saved = await manager.findOne(Order, {
+          where: { id: savedOrder.id },
+          relations: { items: true },
+        });
+
+        if (!saved) {
+          throw new NotFoundException('فروش حضوری ایجاد نشد');
+        }
+
+        this.logger.log(
+          `فروش حضوری ${saved.id} توسط مدیر ${adminUserId} ثبت شد`,
+        );
+        return saved;
+      }),
+    );
+
+    try {
+      await this.notificationsService.create({
+        type: 'new_order',
+        message: `فروش حضوری ثبت شد (${created.id.slice(0, 8).toUpperCase()})`,
+        orderId: created.id,
+        read: false,
+      });
+    } catch (error) {
+      this.logger.error(
+        `ثبت اعلان فروش حضوری ${created.id} ناموفق بود: ${(error as Error).message}`,
+      );
+    }
+
+    return created;
+  }
+
   private async createOrderInTransaction(
     manager: EntityManager,
     userId: string,
     createOrderDto: CreateOrderDto,
     clientRequestId: string | null,
+    storeId: string,
     quantities: Map<string, number>,
     productIds: string[],
   ): Promise<Order> {
@@ -215,9 +437,11 @@ export class OrdersService {
       .filter(Boolean)
       .join('، ');
     const order = manager.create(Order, {
+      storeId,
       userId,
       addressId: createOrderDto.addressId,
       totalAmount: 0,
+      channel: OrderChannel.ONLINE,
       orderCode,
       clientRequestId,
       customerName: address.recipientName ?? null,
@@ -237,7 +461,7 @@ export class OrdersService {
       if (quantity <= 0) continue;
 
       const product = await manager.findOne(Product, {
-        where: { id: productId },
+        where: { id: productId, storeId },
         lock: { mode: 'pessimistic_write' },
       });
 
@@ -349,10 +573,15 @@ export class OrdersService {
     return created;
   }
 
-  findById(id: string): Promise<Order | null> {
+  findById(id: string, storeId?: string | null): Promise<Order | null> {
     return this.ordersRepository.findOne({
-      where: { id },
-      relations: { items: true, receiptHistory: true, user: true },
+      where: storeId ? { id, storeId } : { id },
+      relations: {
+        items: true,
+        receiptHistory: true,
+        user: true,
+        store: true,
+      },
       order: { receiptHistory: { createdAt: 'DESC' } },
     });
   }
@@ -372,18 +601,22 @@ export class OrdersService {
     return this.paginate({ ...query, userId });
   }
 
-  async findAllAdmin(query: OrderQueryDto): Promise<PaginatedResponse<Order>> {
-    return this.paginate(query);
+  async findAllAdmin(
+    query: OrderQueryDto,
+    storeId?: string | null,
+  ): Promise<PaginatedResponse<Order>> {
+    return this.paginate(query, storeId);
   }
 
   async updateStatus(
     id: string,
     updateOrderStatusDto: UpdateOrderStatusDto,
+    storeId?: string | null,
   ): Promise<Order> {
     return this.withDeadlockRetry(() =>
       this.dataSource.transaction(async (manager) => {
         const order = await manager.findOne(Order, {
-          where: { id },
+          where: storeId ? { id, storeId } : { id },
           lock: { mode: 'pessimistic_write' },
         });
         if (!order) {
@@ -436,11 +669,12 @@ export class OrdersService {
   async updatePaymentStatus(
     id: string,
     updatePaymentStatusDto: UpdatePaymentStatusDto,
+    storeId?: string | null,
   ): Promise<Order> {
     return this.withDeadlockRetry(() =>
       this.dataSource.transaction(async (manager) => {
         const order = await manager.findOne(Order, {
-          where: { id },
+          where: storeId ? { id, storeId } : { id },
           lock: { mode: 'pessimistic_write' },
         });
         if (!order) {
@@ -624,11 +858,11 @@ export class OrdersService {
     );
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, storeId?: string | null): Promise<void> {
     await this.withDeadlockRetry(() =>
       this.dataSource.transaction(async (manager) => {
         const order = await manager.findOne(Order, {
-          where: { id },
+          where: storeId ? { id, storeId } : { id },
           lock: { mode: 'pessimistic_write' },
         });
         if (!order) {
@@ -659,9 +893,15 @@ export class OrdersService {
 
   private async paginate(
     query: OrderQueryDto,
+    storeId?: string | null,
   ): Promise<PaginatedResponse<Order>> {
     const pagination = resolvePagination(query);
-    const qb = this.buildListQuery(query, pagination.skip, pagination.limit);
+    const qb = this.buildListQuery(
+      query,
+      pagination.skip,
+      pagination.limit,
+      storeId,
+    );
     const [data, total] = await qb.getManyAndCount();
 
     return buildPaginatedResponse(data, total, pagination);
@@ -671,11 +911,17 @@ export class OrdersService {
     query: OrderQueryDto,
     skip: number,
     limit: number,
+    storeId?: string | null,
   ): SelectQueryBuilder<Order> {
     const qb = this.ordersRepository
       .createQueryBuilder('o')
       .leftJoinAndSelect('o.items', 'item')
-      .leftJoinAndSelect('o.user', 'user');
+      .leftJoinAndSelect('o.user', 'user')
+      .leftJoinAndSelect('o.store', 'store');
+
+    if (storeId) {
+      qb.andWhere('o.storeId = :storeId', { storeId });
+    }
 
     if (query.userId) {
       qb.andWhere('o.userId = :userId', { userId: query.userId });
@@ -687,6 +933,9 @@ export class OrdersService {
       qb.andWhere('o.paymentStatus = :paymentStatus', {
         paymentStatus: query.paymentStatus,
       });
+    }
+    if (query.channel) {
+      qb.andWhere('o.channel = :channel', { channel: query.channel });
     }
 
     const search = query.search?.trim();
@@ -717,10 +966,14 @@ export class OrdersService {
       .getMany();
   }
 
-  async assignCourier(id: string, dto: AssignCourierDto): Promise<Order> {
+  async assignCourier(
+    id: string,
+    dto: AssignCourierDto,
+    storeId?: string | null,
+  ): Promise<Order> {
     return this.dataSource.transaction(async (manager) => {
       const order = await manager.findOne(Order, {
-        where: { id },
+        where: storeId ? { id, storeId } : { id },
         lock: { mode: 'pessimistic_write' },
       });
       if (!order) {
@@ -800,7 +1053,9 @@ export class OrdersService {
     return Boolean(order);
   }
 
-  async expireOverdueReceiptOrders(): Promise<Order[]> {
+  async expireOverdueReceiptOrders(
+    storeId?: string | null,
+  ): Promise<Order[]> {
     const now = new Date();
 
     const candidates = await this.ordersRepository
@@ -812,6 +1067,7 @@ export class OrdersService {
       .andWhere('o.status = :status', { status: OrderStatus.PENDING })
       .andWhere('o.receiptDeadline IS NOT NULL')
       .andWhere('o.receiptDeadline < :now', { now })
+      .andWhere(storeId ? 'o.storeId = :storeId' : '1 = 1', { storeId })
       .getMany();
 
     const results: Order[] = [];
@@ -848,6 +1104,20 @@ export class OrdersService {
     }
 
     return results;
+  }
+
+  private async resolveStoreId(storeId?: string | null): Promise<string> {
+    if (storeId) return storeId;
+    const store = await this.storesRepository.findOne({
+      where: { isActive: true },
+      order: { createdAt: 'ASC' },
+    });
+    if (!store) {
+      throw new BadRequestException(
+        'هیچ مغازه فعالی وجود ندارد؛ ابتدا یک مغازه بسازید',
+      );
+    }
+    return store.id;
   }
 
   async getReceiptHistory(orderId: string): Promise<ReceiptHistory[]> {

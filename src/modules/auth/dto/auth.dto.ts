@@ -73,6 +73,7 @@ export class AuthResponse {
     avatarUrl?: string | null;
     passwordSetAt?: Date | null;
     role: string;
+    storeId?: string | null;
     permissions: string[];
   };
 }

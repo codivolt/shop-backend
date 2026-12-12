@@ -382,6 +382,7 @@ export class AuthService {
         avatarUrl: user.avatarUrl,
         passwordSetAt: user.passwordSetAt,
         role: user.role,
+        storeId: user.storeId ?? null,
         permissions,
       },
     };

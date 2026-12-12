@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -8,7 +9,10 @@ import { Brackets, DataSource, Repository, SelectQueryBuilder } from 'typeorm';
 import { Product } from './product.entity';
 import { ProductImage } from './product-image.entity';
 import { ProductAttributeValue } from './product-attribute-value.entity';
-import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
+import { Warehouse } from '../warehouses/warehouse.entity';
+import { WarehouseProduct } from '../warehouses/warehouse-product.entity';
+import { Store } from '../stores/store.entity';
+import { CreateProductDto, UpdateProductDto, BulkUpdatePriceDto } from './dto/product.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
 import {
@@ -29,38 +33,77 @@ export class ProductsService {
     private readonly productImagesRepository: Repository<ProductImage>,
     @InjectRepository(ProductAttributeValue)
     private readonly productAttributesRepository: Repository<ProductAttributeValue>,
+    @InjectRepository(Warehouse)
+    private readonly warehousesRepository: Repository<Warehouse>,
+    @InjectRepository(WarehouseProduct)
+    private readonly warehouseProductsRepository: Repository<WarehouseProduct>,
+    @InjectRepository(Store)
+    private readonly storesRepository: Repository<Store>,
     private readonly categoriesService: CategoriesService,
     private readonly brandsService: BrandsService,
     private readonly dataSource: DataSource,
   ) {}
 
-  async create(createProductDto: CreateProductDto): Promise<Product> {
+  async create(
+    createProductDto: CreateProductDto,
+    storeId?: string | null,
+  ): Promise<Product> {
     await this.assertRelationsExist(
       createProductDto.categoryId,
       createProductDto.brandId,
     );
 
+    const { warehouseId, ...productData } = createProductDto;
+
+    if (warehouseId) {
+      const warehouse = await this.warehousesRepository.findOne({
+        where: { id: warehouseId },
+      });
+      if (!warehouse) {
+        throw new BadRequestException('انبار یافت نشد');
+      }
+    }
+
     const slug = slugify(
-      createProductDto.slug?.trim()
-        ? createProductDto.slug
-        : createProductDto.name,
+      productData.slug?.trim() ? productData.slug : productData.name,
     );
     await this.assertSlugAvailable(slug);
-    await this.assertSkuAvailable(createProductDto.sku);
+    await this.assertSkuAvailable(productData.sku);
 
     const product = this.productsRepository.create({
-      ...createProductDto,
+      ...productData,
+      storeId: await this.resolveStoreId(storeId),
       slug,
-      sku: createProductDto.sku ?? null,
-      brandId: createProductDto.brandId ?? null,
+      sku: productData.sku ?? null,
+      brandId: productData.brandId ?? null,
     });
 
-    return this.productsRepository.save(product);
+    const saved = await this.productsRepository.save(product);
+
+    if (warehouseId) {
+      await this.warehouseProductsRepository.save(
+        this.warehouseProductsRepository.create({
+          warehouseId,
+          productId: saved.id,
+          quantity: saved.stock ?? 0,
+        }),
+      );
+    }
+
+    return saved;
   }
 
-  async findAll(query: ProductQueryDto): Promise<PaginatedResponse<Product>> {
+  async findAll(
+    query: ProductQueryDto,
+    storeId?: string | null,
+  ): Promise<PaginatedResponse<Product>> {
     const pagination = resolvePagination(query);
-    const qb = this.buildListQuery(query, pagination.skip, pagination.limit);
+    const qb = this.buildListQuery(
+      query,
+      pagination.skip,
+      pagination.limit,
+      storeId,
+    );
     const [data, total] = await qb.getManyAndCount();
 
     return buildPaginatedResponse(data, total, pagination);
@@ -69,13 +112,14 @@ export class ProductsService {
   async findByCategory(
     categoryId: string,
     query: ProductQueryDto,
+    storeId?: string | null,
   ): Promise<PaginatedResponse<Product>> {
-    return this.findAll({ ...query, categoryId });
+    return this.findAll({ ...query, categoryId }, storeId);
   }
 
-  async findOne(id: string): Promise<Product> {
+  async findOne(id: string, storeId?: string | null): Promise<Product> {
     const product = await this.productsRepository.findOne({
-      where: { id },
+      where: storeId ? { id, storeId } : { id },
       relations: {
         category: true,
         brand: true,
@@ -112,6 +156,7 @@ export class ProductsService {
   async update(
     id: string,
     updateProductDto: UpdateProductDto,
+    storeId?: string | null,
   ): Promise<Product> {
     // The row lock serializes an absolute stock edit with order reservations
     // (which lock the same row); without it both could interleave and one
@@ -119,7 +164,7 @@ export class ProductsService {
     await this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(Product);
       const product = await repository.findOne({
-        where: { id },
+        where: storeId ? { id, storeId } : { id },
         lock: { mode: 'pessimistic_write' },
       });
 
@@ -165,14 +210,40 @@ export class ProductsService {
       }
     });
 
-    return this.findOne(id);
+    return this.findOne(id, storeId);
   }
 
-  async remove(id: string): Promise<void> {
-    const result = await this.productsRepository.delete(id);
+  async remove(id: string, storeId?: string | null): Promise<void> {
+    const result = await this.productsRepository.delete(
+      storeId ? { id, storeId } : id,
+    );
     if (result.affected === 0) {
       throw new NotFoundException('محصول یافت نشد');
     }
+  }
+
+  async bulkUpdatePrice(
+    dto: BulkUpdatePriceDto,
+    storeId?: string | null,
+  ): Promise<{ affected: number }> {
+    await this.categoriesService.findOne(dto.categoryId);
+
+    const percentage = Number(dto.percentage);
+    if (!Number.isFinite(percentage)) {
+      throw new BadRequestException('درصد نامعتبر است');
+    }
+
+    const result = await this.dataSource
+      .createQueryBuilder()
+      .update(Product)
+      .set({
+        price: () => `ROUND(price * (1 + ${percentage} / 100), 2)`,
+      })
+      .where('categoryId = :categoryId', { categoryId: dto.categoryId })
+      .andWhere(storeId ? 'storeId = :storeId' : '1 = 1', { storeId })
+      .execute();
+
+    return { affected: result.affected ?? 0 };
   }
 
   async updateImage(productId: string, imageUrl: string): Promise<void> {
@@ -317,6 +388,7 @@ export class ProductsService {
     query: ProductQueryDto,
     skip: number,
     limit: number,
+    storeId?: string | null,
   ): SelectQueryBuilder<Product> {
     const qb = this.productsRepository
       .createQueryBuilder('product')
@@ -324,6 +396,10 @@ export class ProductsService {
       .leftJoinAndSelect('product.brand', 'brand')
       .leftJoinAndSelect('product.images', 'images')
       .leftJoinAndSelect('product.attributeValues', 'attributes');
+
+    if (storeId) {
+      qb.andWhere('product.storeId = :storeId', { storeId });
+    }
 
     if (query.categoryId) {
       qb.andWhere('product.categoryId = :categoryId', {
@@ -436,6 +512,20 @@ export class ProductsService {
 
       index += 1;
     }
+  }
+
+  private async resolveStoreId(storeId?: string | null): Promise<string> {
+    if (storeId) return storeId;
+    const store = await this.storesRepository.findOne({
+      where: { isActive: true },
+      order: { createdAt: 'ASC' },
+    });
+    if (!store) {
+      throw new BadRequestException(
+        'هیچ مغازه فعالی وجود ندارد؛ ابتدا یک مغازه بسازید',
+      );
+    }
+    return store.id;
   }
 
   private async assertRelationsExist(

@@ -13,6 +13,7 @@ import {
 import { OrderItem } from './order-item.entity';
 import { ReceiptHistory } from './receipt-history.entity';
 import { User } from '../users/users.entity';
+import { Store } from '../stores/store.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 
 export enum OrderStatus {
@@ -30,6 +31,11 @@ export enum PaymentStatus {
   REFUNDED = 'refunded',
 }
 
+export enum OrderChannel {
+  ONLINE = 'online',
+  POS = 'pos',
+}
+
 @Entity('orders')
 @Index('UQ_orders_user_client_request', ['userId', 'clientRequestId'], {
   unique: true,
@@ -38,6 +44,8 @@ export enum PaymentStatus {
 @Index('IDX_orders_status_createdAt', ['status', 'createdAt'])
 @Index('IDX_orders_payment_createdAt', ['paymentStatus', 'createdAt'])
 @Index('IDX_orders_user_createdAt', ['userId', 'createdAt'])
+@Index('IDX_orders_channel_createdAt', ['channel', 'createdAt'])
+@Index('IDX_orders_store_createdAt', ['storeId', 'createdAt'])
 @Index('IDX_orders_orderCode', ['orderCode'])
 @Index('IDX_orders_courierId', ['courierId'])
 export class Order {
@@ -47,6 +55,14 @@ export class Order {
   })
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @ApiProperty({ description: 'شناسه مغازه' })
+  @Column({ type: 'char', length: 36 })
+  storeId: string;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'storeId' })
+  store: Store;
 
   @ApiProperty({
     example: 'ORD-20240101-ABC123',
@@ -61,12 +77,13 @@ export class Order {
   @Column({ type: 'varchar', length: 64, nullable: true })
   clientRequestId: string | null;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: '550e8400-e29b-41d4-a716-446655440001',
-    description: 'شناسه کاربر',
+    description: 'شناسه کاربر (برای فروش حضوری خالی است)',
+    nullable: true,
   })
-  @Column({ type: 'char', length: 36 })
-  userId: string;
+  @Column({ type: 'char', length: 36, nullable: true })
+  userId: string | null;
 
   @ApiPropertyOptional({
     example: '550e8400-e29b-41d4-a716-446655440009',
@@ -94,12 +111,13 @@ export class Order {
   @Column({ type: 'text', nullable: true })
   customerAddress: string | null;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: '550e8400-e29b-41d4-a716-446655440002',
-    description: 'شناسه آدرس',
+    description: 'شناسه آدرس (برای فروش حضوری خالی است)',
+    nullable: true,
   })
-  @Column({ type: 'char', length: 36 })
-  addressId: string;
+  @Column({ type: 'char', length: 36, nullable: true })
+  addressId: string | null;
 
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440003',
@@ -153,6 +171,18 @@ export class Order {
   })
   @Column({ type: 'varchar', length: 50, default: OrderStatus.PENDING })
   status: OrderStatus;
+
+  @ApiProperty({
+    example: 'online',
+    enum: OrderChannel,
+    description: 'کانال ثبت سفارش',
+  })
+  @Column({
+    type: 'varchar',
+    length: 20,
+    default: OrderChannel.ONLINE,
+  })
+  channel: OrderChannel;
 
   @ApiProperty({
     example: 'unpaid',

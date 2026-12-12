@@ -8,6 +8,7 @@ import {
   Param,
   Body,
   Query,
+  Headers,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -23,7 +24,7 @@ import {
   ApiConsumes,
 } from '@nestjs/swagger';
 import { ProductsService } from './products.service';
-import { CreateProductDto, UpdateProductDto } from './dto/product.dto';
+import { CreateProductDto, UpdateProductDto, BulkUpdatePriceDto } from './dto/product.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { Product } from './product.entity';
 import { PaginatedResponse } from '../../common/dto/pagination.dto';
@@ -41,6 +42,9 @@ import {
   MAX_FILE_SIZE,
 } from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { User } from '../users/users.entity';
+import { resolveStoreScope } from '../../common/utils/store.util';
 
 @ApiTags('محصولات')
 @ApiBearerAuth('access-token')
@@ -58,8 +62,15 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_CREATE)
-  async create(@Body() createProductDto: CreateProductDto): Promise<Product> {
-    return this.productsService.create(createProductDto);
+  async create(
+    @Body() createProductDto: CreateProductDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<Product> {
+    return this.productsService.create(
+      createProductDto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Get()
@@ -67,8 +78,9 @@ export class ProductsController {
   @ApiPaginatedResponse(Product)
   async findAll(
     @Query() query: ProductQueryDto,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<PaginatedResponse<Product>> {
-    return this.productsService.findAll(query);
+    return this.productsService.findAll(query, storeHeader?.trim() || null);
   }
 
   @Get('category/:categoryId')
@@ -78,8 +90,13 @@ export class ProductsController {
   async findByCategory(
     @Param('categoryId') categoryId: string,
     @Query() query: ProductQueryDto,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<PaginatedResponse<Product>> {
-    return this.productsService.findByCategory(categoryId, query);
+    return this.productsService.findByCategory(
+      categoryId,
+      query,
+      storeHeader?.trim() || null,
+    );
   }
 
   @Get('slug/:slug')
@@ -96,8 +113,33 @@ export class ProductsController {
   @ApiResponse({ status: 200, description: 'جزئیات محصول', type: Product })
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @Permissions(PERMISSIONS.PRODUCTS_VIEW)
-  async findOne(@Param('id') id: string): Promise<Product> {
-    return this.productsService.findOne(id);
+  async findOne(
+    @Param('id') id: string,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<Product> {
+    return this.productsService.findOne(id, storeHeader?.trim() || null);
+  }
+
+  @Put('bulk-price')
+  @ApiOperation({ summary: 'تغییر دسته‌جمعی قیمت محصولات یک دسته‌بندی (فقط ادمین)' })
+  @ApiBody({ type: BulkUpdatePriceDto })
+  @ApiResponse({
+    status: 200,
+    description: 'قیمت‌ها بروزرسانی شدند',
+    schema: { type: 'object', properties: { affected: { type: 'number' } } },
+  })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.PRODUCTS_UPDATE)
+  async bulkUpdatePrice(
+    @Body() dto: BulkUpdatePriceDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<{ affected: number }> {
+    return this.productsService.bulkUpdatePrice(
+      dto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Put(':id')
@@ -115,8 +157,14 @@ export class ProductsController {
   async update(
     @Param('id') id: string,
     @Body() updateProductDto: UpdateProductDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<Product> {
-    return this.productsService.update(id, updateProductDto);
+    return this.productsService.update(
+      id,
+      updateProductDto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Delete(':id')
@@ -126,8 +174,15 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.PRODUCTS_DELETE)
-  async remove(@Param('id') id: string): Promise<void> {
-    return this.productsService.remove(id);
+  async remove(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<void> {
+    return this.productsService.remove(
+      id,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Get('featured/list')

@@ -7,6 +7,7 @@ import { ReferralTier } from './referral-tier.entity';
 import { RefreshToken } from '../auth/refresh-token.entity';
 import { VerificationCode } from '../auth/verification-code.entity';
 import { AddressesModule } from '../addresses/addresses.module';
+import { Store } from '../stores/store.entity';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { AddressesModule } from '../addresses/addresses.module';
       ReferralTier,
       RefreshToken,
       VerificationCode,
+      Store,
     ]),
     AddressesModule,
   ],

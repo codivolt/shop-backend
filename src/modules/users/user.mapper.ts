@@ -1,4 +1,5 @@
 import type { User, UserRole } from './users.entity';
+import type { Store } from '../stores/store.entity';
 
 /**
  * Public representation of a user. Never expose entity internals such as
@@ -15,6 +16,8 @@ export interface PublicUser {
   phoneVerifiedAt: Date | null;
   passwordSetAt: Date | null;
   role: UserRole;
+  storeId: string | null;
+  store?: Store | null;
   isActive: boolean;
   referralCode: string | null;
   referredBy: string | null;
@@ -35,6 +38,8 @@ export function toPublicUser(user: User): PublicUser {
     phoneVerifiedAt: user.phoneVerifiedAt ?? null,
     passwordSetAt: user.passwordSetAt ?? null,
     role: user.role,
+    storeId: user.storeId ?? null,
+    store: user.store ?? null,
     isActive: user.isActive,
     referralCode: user.referralCode ?? null,
     referredBy: user.referredBy ?? null,

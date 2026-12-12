@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   NotFoundException,
   Param,
   Post,
@@ -55,6 +56,7 @@ import {
 } from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
 import { toPublicUser, type PublicUser } from './user.mapper';
+import { resolveStoreScope } from '../../common/utils/store.util';
 
 @ApiTags('کاربران')
 @ApiBearerAuth('access-token')
@@ -77,8 +79,13 @@ export class UsersController {
   async create(
     @Body() createUserDto: CreateUserDto,
     @CurrentUser() currentUser: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<User> {
-    return this.usersService.create(createUserDto, currentUser.role);
+    return this.usersService.create(
+      createUserDto,
+      currentUser.role,
+      resolveStoreScope(currentUser, storeHeader),
+    );
   }
 
   @Get('me')
@@ -212,8 +219,13 @@ export class UsersController {
   @Permissions(PERMISSIONS.USERS_VIEW)
   async findAll(
     @Query() query: UserQueryDto,
+    @CurrentUser() currentUser: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<PaginatedResponse<User>> {
-    const result = await this.usersService.findAll(query);
+    const result = await this.usersService.findAll(
+      query,
+      resolveStoreScope(currentUser, storeHeader),
+    );
     return {
       ...result,
       data: result.data.map((user) => this.withoutTokenVersion(user)),
@@ -232,9 +244,14 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_VIEW)
-  async findOne(@Param('id') id: string): Promise<User> {
+  async findOne(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<User> {
+    const scope = resolveStoreScope(currentUser, storeHeader);
     const user = await this.usersService.findById(id);
-    if (!user) {
+    if (!user || (scope && user.storeId !== scope)) {
       throw new NotFoundException('کاربر یافت نشد');
     }
     return this.withoutTokenVersion(user);
@@ -246,7 +263,16 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.USERS_VIEW)
-  async findAddresses(@Param('id') id: string): Promise<Address[]> {
+  async findAddresses(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<Address[]> {
+    const scope = resolveStoreScope(currentUser, storeHeader);
+    const user = await this.usersService.findById(id);
+    if (!user || (scope && user.storeId !== scope)) {
+      throw new NotFoundException('کاربر یافت نشد');
+    }
     const result = await this.addressesService.findAllByUser(id, {
       page: 1,
       limit: 50,
@@ -270,12 +296,14 @@ export class UsersController {
     @Param('id') id: string,
     @Body() updateUserDto: UpdateUserDto,
     @CurrentUser() currentUser: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<User> {
     return this.usersService.update(
       id,
       updateUserDto,
       currentUser.role,
       currentUser.id,
+      resolveStoreScope(currentUser, storeHeader),
     );
   }
 
@@ -289,8 +317,13 @@ export class UsersController {
   async remove(
     @Param('id') id: string,
     @CurrentUser() currentUser: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<{ message: string }> {
-    await this.usersService.remove(id, currentUser.role);
+    await this.usersService.remove(
+      id,
+      currentUser.role,
+      resolveStoreScope(currentUser, storeHeader),
+    );
     return { message: 'کاربر با موفقیت حذف شد' };
   }
 

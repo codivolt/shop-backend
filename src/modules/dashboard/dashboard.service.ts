@@ -81,7 +81,10 @@ export class DashboardService {
     private readonly productsRepository: Repository<Product>,
   ) {}
 
-  async getStats(query: DashboardQueryDto): Promise<DashboardStats> {
+  async getStats(
+    query: DashboardQueryDto,
+    storeId?: string | null,
+  ): Promise<DashboardStats> {
     const { from, to, fromStr, toStr } = this.resolveRange(query);
 
     // Only the columns used below are loaded; the orders table has several
@@ -102,7 +105,10 @@ export class DashboardService {
           totalPrice: true,
         },
       },
-      where: { createdAt: Between(from, to) },
+      where: {
+        createdAt: Between(from, to),
+        ...(storeId ? { storeId } : {}),
+      },
       relations: { items: true },
     });
 

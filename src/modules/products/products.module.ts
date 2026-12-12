@@ -10,6 +10,9 @@ import { Product } from './product.entity';
 import { ProductImage } from './product-image.entity';
 import { ProductAttributeValue } from './product-attribute-value.entity';
 import { CategoryAttribute } from '../categories/category-attribute.entity';
+import { Warehouse } from '../warehouses/warehouse.entity';
+import { WarehouseProduct } from '../warehouses/warehouse-product.entity';
+import { Store } from '../stores/store.entity';
 import { CategoriesModule } from '../categories/categories.module';
 import { BrandsModule } from '../brands/brands.module';
 
@@ -20,6 +23,9 @@ import { BrandsModule } from '../brands/brands.module';
       ProductImage,
       ProductAttributeValue,
       CategoryAttribute,
+      Warehouse,
+      WarehouseProduct,
+      Store,
     ]),
     CategoriesModule,
     BrandsModule,

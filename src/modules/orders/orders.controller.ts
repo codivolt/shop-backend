@@ -35,6 +35,8 @@ import { PERMISSIONS } from '../auth/constants';
 import { OrdersService } from './orders.service';
 import {
   CreateOrderDto,
+  CreatePosCustomerDto,
+  CreatePosOrderDto,
   OrderQueryDto,
   UpdateOrderStatusDto,
   UpdatePaymentStatusDto,
@@ -51,6 +53,7 @@ import {
   MAX_FILE_SIZE,
 } from '../../common/utils/secure-upload.util';
 import { StorageService } from '../storage/storage.service';
+import { resolveStoreScope } from '../../common/utils/store.util';
 
 @ApiTags('سفارش‌ها')
 @ApiBearerAuth('access-token')
@@ -75,9 +78,61 @@ export class OrdersController {
       ...createOrderDto,
       clientRequestId:
         createOrderDto.clientRequestId?.trim() ||
-        idempotencyKey?.trim() ||
-        undefined,
-    });
+              idempotencyKey?.trim() ||
+      undefined,
+    }, user.storeId);
+  }
+
+  @Get('admin/pos/customers')
+  @ApiOperation({ summary: 'جستجوی مشتریان فروش حضوری (فقط ادمین)' })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.ORDERS_UPDATE)
+  async searchPosCustomers(
+    @Query('search') search = '',
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<User[]> {
+    return this.ordersService.searchPosCustomers(
+      search,
+      resolveStoreScope(user, storeHeader),
+    );
+  }
+
+  @Post('admin/pos/customers')
+  @ApiOperation({ summary: 'ثبت مشتری فروش حضوری (فقط ادمین)' })
+  @ApiBody({ type: CreatePosCustomerDto })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.ORDERS_UPDATE)
+  async createPosCustomer(
+    @Body() dto: CreatePosCustomerDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<User> {
+    return this.ordersService.createPosCustomer(
+      dto,
+      resolveStoreScope(user, storeHeader),
+    );
+  }
+
+  @Post('admin/pos')
+  @ApiOperation({ summary: 'ثبت فروش حضوری (فقط ادمین)' })
+  @ApiBody({ type: CreatePosOrderDto })
+  @ApiResponse({ status: 201, description: 'فروش حضوری ثبت شد', type: Order })
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
+  @Roles(UserRole.ADMIN)
+  @Permissions(PERMISSIONS.ORDERS_UPDATE)
+  async createPosSale(
+    @CurrentUser() user: User,
+    @Body() createPosOrderDto: CreatePosOrderDto,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<Order> {
+    return this.ordersService.createPosSale(
+      user.id,
+      createPosOrderDto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Get()
@@ -99,8 +154,13 @@ export class OrdersController {
   @Permissions(PERMISSIONS.ORDERS_VIEW)
   async findAllAdmin(
     @Query() query: OrderQueryDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<PaginatedResponse<Order>> {
-    return this.ordersService.findAllAdmin(query);
+    return this.ordersService.findAllAdmin(
+      query,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Get(':id')
@@ -111,11 +171,15 @@ export class OrdersController {
   async findOne(
     @CurrentUser() user: User,
     @Param('id') id: string,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<Order> {
     const isAdmin =
       user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
     const order = isAdmin
-      ? await this.ordersService.findById(id)
+      ? await this.ordersService.findById(
+          id,
+          resolveStoreScope(user, storeHeader),
+        )
       : await this.ordersService.findByIdAndUser(id, user.id);
 
     if (!order) {
@@ -136,8 +200,14 @@ export class OrdersController {
   async updateStatus(
     @Param('id') id: string,
     @Body() updateOrderStatusDto: UpdateOrderStatusDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<Order> {
-    return this.ordersService.updateStatus(id, updateOrderStatusDto);
+    return this.ordersService.updateStatus(
+      id,
+      updateOrderStatusDto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Put(':id/payment')
@@ -155,8 +225,14 @@ export class OrdersController {
   async updatePaymentStatus(
     @Param('id') id: string,
     @Body() updatePaymentStatusDto: UpdatePaymentStatusDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<Order> {
-    return this.ordersService.updatePaymentStatus(id, updatePaymentStatusDto);
+    return this.ordersService.updatePaymentStatus(
+      id,
+      updatePaymentStatusDto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Post(':id/receipt')
@@ -226,8 +302,15 @@ export class OrdersController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.ORDERS_DELETE)
-  async remove(@Param('id') id: string): Promise<{ message: string }> {
-    await this.ordersService.remove(id);
+  async remove(
+    @Param('id') id: string,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<{ message: string }> {
+    await this.ordersService.remove(
+      id,
+      resolveStoreScope(user, storeHeader),
+    );
     return { message: 'سفارش با موفقیت حذف شد' };
   }
 
@@ -239,8 +322,14 @@ export class OrdersController {
   async assignCourier(
     @Param('id') id: string,
     @Body() dto: AssignCourierDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<Order> {
-    return this.ordersService.assignCourier(id, dto);
+    return this.ordersService.assignCourier(
+      id,
+      dto,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Put('courier/deliver')
@@ -280,8 +369,13 @@ export class OrdersController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.ORDERS_UPDATE)
-  async expireReceiptOrders(): Promise<Order[]> {
-    return this.ordersService.expireOverdueReceiptOrders();
+  async expireReceiptOrders(
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<Order[]> {
+    return this.ordersService.expireOverdueReceiptOrders(
+      resolveStoreScope(user, storeHeader),
+    );
   }
 
   @Get(':id/receipt-history')
@@ -296,11 +390,15 @@ export class OrdersController {
   async getReceiptHistory(
     @CurrentUser() user: User,
     @Param('id') id: string,
+    @Headers('x-store-id') storeHeader?: string,
   ): Promise<ReceiptHistory[]> {
     const isAdmin =
       user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
     const order = isAdmin
-      ? await this.ordersService.findById(id)
+      ? await this.ordersService.findById(
+          id,
+          resolveStoreScope(user, storeHeader),
+        )
       : await this.ordersService.findByIdAndUser(id, user.id);
 
     if (!order) {

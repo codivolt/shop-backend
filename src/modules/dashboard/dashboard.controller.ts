@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Headers, Query, UseGuards } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -10,7 +10,9 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Permissions } from '../auth/decorators/permissions.decorator';
-import { UserRole } from '../users/users.entity';
+import { User, UserRole } from '../users/users.entity';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { resolveStoreScope } from '../../common/utils/store.util';
 import { PERMISSIONS } from '../auth/constants';
 import { DashboardService, DashboardStats } from './dashboard.service';
 import { DashboardQueryDto } from './dto/dashboard.dto';
@@ -29,7 +31,14 @@ export class DashboardController {
   @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN)
   @Permissions(PERMISSIONS.ORDERS_VIEW)
-  getStats(@Query() query: DashboardQueryDto): Promise<DashboardStats> {
-    return this.dashboardService.getStats(query);
+  getStats(
+    @Query() query: DashboardQueryDto,
+    @CurrentUser() user: User,
+    @Headers('x-store-id') storeHeader?: string,
+  ): Promise<DashboardStats> {
+    return this.dashboardService.getStats(
+      query,
+      resolveStoreScope(user, storeHeader),
+    );
   }
 }

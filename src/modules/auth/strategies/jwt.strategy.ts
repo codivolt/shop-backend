@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { jwtConstants } from '../../../config/jwt.config';
+import { setRequestUserId } from '../../../common/logging/request-context';
 import { UsersService } from '../../users/users.service';
 import { PermissionsService } from '../../permissions/permissions.service';
 import { User, UserRole } from '../../users/users.entity';
@@ -57,6 +58,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
     }
 
+    setRequestUserId(user.id);
     return user;
   }
 }

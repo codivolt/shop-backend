@@ -59,6 +59,11 @@ Each module follows the Nest convention: `*.module.ts`, `*.controller.ts`, `*.se
 | `DB_DATABASE` | Database name (`shop_db`) |
 | `DB_SYNC` | TypeORM `synchronize` (`true` in dev, **disable in prod**) |
 | `DB_LOGGING` | TypeORM query logging |
+| `LOG_LEVEL` | `verbose` \| `debug` \| `log` \| `warn` \| `error` (default `debug` in dev, `log` in prod) |
+| `LOG_DIR` | Log folder (default `./logs`) |
+| `LOG_TO_FILE` | Set `false` to disable file logging |
+| `LOG_RETENTION_DAYS` | Days of daily log files to keep (default `14`) |
+| `LOG_SLOW_MS` | Requests slower than this are logged as warnings (default `1500`) |
 | `JWT_SECRET` | JWT signing secret (**≥ 32 chars**) |
 | `JWT_EXPIRES_IN` | Access token TTL (`15m`) |
 | `CORS_ORIGINS` | Allowed origins (comma separated) |
@@ -119,6 +124,20 @@ pnpm run seed             # seed database (admin, base data)
 
 ### Audit logging
 - `audit_logs` entity + `AuditInterceptor` (global) records POST/PUT/PATCH/DELETE; `GET /audit-logs` (admin).
+
+### Runtime logging
+- `AppLoggerService` (`src/common/logging`) writes colored logs to the console and one JSON line per entry to `logs/app-YYYY-MM-DD.log` (daily rotation, old files pruned).
+- Every line carries `requestId`, `context`, and — inside a request — `method`, `path`, `ip`, `userId`.
+- Each response includes an `x-request-id` header; search the log file for that id to see the full ladder of a single request (access line, service logs, stack traces).
+- Request lines: `level=log` for 2xx, `warn` for 4xx/slow (> `LOG_SLOW_MS`), `error` for 5xx. Client aborts are logged too.
+- Secrets (`password`, `token`, `otp`, `authorization`, …) are redacted before anything is written.
+- `unhandledRejection` is logged; `uncaughtException` is logged and the process exits.
+
+```bash
+tail -f logs/app-$(date -u +%F).log | jq .
+grep '"level":"error"' logs/app-*.log | jq .          # all errors
+grep '"requestId":"<id>"' logs/app-*.log | jq .       # one request end-to-end
+```
 
 ### Files & Storage
 - `FilesController` streams avatars/receipts/products/categories from MinIO with CSP + `X-Content-Type-Options`; JWT guard on avatars/receipts.

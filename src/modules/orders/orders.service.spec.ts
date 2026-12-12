@@ -7,6 +7,7 @@ describe('OrdersService', () => {
   const receiptHistoryRepository: any = {};
   const notificationsService: any = {};
   const discountService: any = {};
+  const usersService: any = {};
   const service = new OrdersService(
     dataSource,
     ordersRepository,
@@ -14,6 +15,7 @@ describe('OrdersService', () => {
     receiptHistoryRepository,
     notificationsService,
     discountService,
+    usersService,
   );
 
   it('exposes the main order methods', () => {

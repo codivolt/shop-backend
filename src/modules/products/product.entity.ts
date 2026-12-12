@@ -18,6 +18,7 @@ import { ProductImage } from './product-image.entity';
 import { ProductAttributeValue } from './product-attribute-value.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 import { slugify } from '../../common/utils/slug.util';
+import { Store } from '../stores/store.entity';
 
 @Entity('products')
 @Index(['name'])
@@ -25,6 +26,7 @@ import { slugify } from '../../common/utils/slug.util';
 @Index(['categoryId'])
 @Index(['brandId'])
 @Index('IDX_products_active_createdAt', ['isActive', 'createdAt'])
+@Index('IDX_products_store_createdAt', ['storeId', 'createdAt'])
 @Index('IDX_products_category_createdAt', ['categoryId', 'createdAt'])
 @Index('IDX_products_brand_createdAt', ['brandId', 'createdAt'])
 @Index('IDX_products_featured_active_createdAt', [
@@ -39,6 +41,14 @@ export class Product {
   })
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @ApiProperty({ description: 'شناسه مغازه' })
+  @Column({ type: 'char', length: 36 })
+  storeId: string;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'storeId' })
+  store: Store;
 
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440001',

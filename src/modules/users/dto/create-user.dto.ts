@@ -4,6 +4,7 @@ import {
   IsString,
   IsOptional,
   IsEmail,
+  IsUUID,
   Matches,
   MinLength,
   IsEnum,
@@ -73,6 +74,11 @@ export class CreateUserDto {
   @IsOptional()
   avatarUrl?: string;
 
+  @ApiPropertyOptional({ description: 'شناسه مغازه' })
+  @IsUUID()
+  @IsOptional()
+  storeId?: string;
+
   @ApiPropertyOptional({ example: true, description: 'فعال/غیرفعال' })
   @IsBoolean()
   @IsOptional()
@@ -120,6 +126,11 @@ export class UpdateUserDto {
   @IsEnum(UserRole)
   @IsOptional()
   role?: UserRole;
+
+  @ApiPropertyOptional({ description: 'شناسه مغازه' })
+  @IsUUID()
+  @IsOptional()
+  storeId?: string;
 
   @ApiPropertyOptional({ example: true, description: 'فعال/غیرفعال' })
   @IsBoolean()

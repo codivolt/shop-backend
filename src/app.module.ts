@@ -34,6 +34,8 @@ import { AuditModule } from './modules/audit/audit.module';
 import { AuditInterceptor } from './modules/audit/audit.interceptor';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SeoPagesModule } from './modules/seo-pages/seo-pages.module';
+import { WarehousesModule } from './modules/warehouses/warehouses.module';
+import { StoresModule } from './modules/stores/stores.module';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
 
 @Module({
@@ -82,6 +84,8 @@ import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storag
     AuditModule,
     DashboardModule,
     SeoPagesModule,
+    WarehousesModule,
+    StoresModule,
   ],
   controllers: [AppController],
   providers: [

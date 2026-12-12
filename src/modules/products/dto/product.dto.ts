@@ -50,6 +50,14 @@ export class CreateProductDto {
   @IsOptional()
   stock?: number;
 
+  @ApiPropertyOptional({
+    example: 'uuid-warehouse',
+    description: 'شناسه انباری که محصول به آن اضافه می‌شود',
+  })
+  @IsUUID()
+  @IsOptional()
+  warehouseId?: string;
+
   @ApiPropertyOptional({ example: 'SKU-123', description: 'کد محصول' })
   @Transform(emptyToUndefined)
   @IsString()
@@ -159,4 +167,18 @@ export class UpdateProductDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+}
+
+export class BulkUpdatePriceDto {
+  @ApiProperty({ example: 'uuid-category', description: 'شناسه دسته‌بندی' })
+  @IsUUID()
+  categoryId: string;
+
+  @ApiProperty({
+    example: 10,
+    description: 'درصد تغییر قیمت (مثبت برای افزایش، منفی برای کاهش)',
+  })
+  @Type(() => Number)
+  @IsNumber()
+  percentage: number;
 }

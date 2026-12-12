@@ -9,6 +9,8 @@ import { ReceiptExpiryScheduler } from './receipt-expiry.scheduler';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { DiscountModule } from '../discounts/discount.module';
 import { PaymentAccount } from '../payment-accounts/payment-account.entity';
+import { UsersModule } from '../users/users.module';
+import { Store } from '../stores/store.entity';
 
 @Module({
   imports: [
@@ -17,9 +19,11 @@ import { PaymentAccount } from '../payment-accounts/payment-account.entity';
       OrderItem,
       ReceiptHistory,
       PaymentAccount,
+      Store,
     ]),
     NotificationsModule,
     DiscountModule,
+    UsersModule,
   ],
   providers: [OrdersService, ReceiptExpiryScheduler],
   controllers: [OrdersController],

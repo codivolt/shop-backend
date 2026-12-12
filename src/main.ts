@@ -1,16 +1,38 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as dotenv from 'dotenv';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
+import { AppLoggerService } from './common/logging/app-logger.service';
+import { RequestLogMiddleware } from './common/logging/request-log.middleware';
 
 dotenv.config();
 
+const logger = new AppLoggerService();
+
+process.on('unhandledRejection', (reason) => {
+  if (reason instanceof Error) {
+    logger.error(reason.message, reason.stack, 'Process');
+  } else {
+    logger.error('Unhandled promise rejection', reason, 'Process');
+  }
+});
+
+process.on('uncaughtException', (error) => {
+  logger.error(error.message, error.stack, 'Process');
+  process.exit(1);
+});
+
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  });
+  app.useLogger(logger);
+  app.flushLogs();
+  app.use(new RequestLogMiddleware(logger).use);
 
   app.use(
     helmet({
@@ -57,6 +79,8 @@ async function bootstrap() {
   app.enableCors({
     origin: corsOrigins,
     credentials: true,
+    // Lets the storefront read the correlation id of a failed request.
+    exposedHeaders: ['x-request-id'],
   });
 
   // Disable Swagger in production
@@ -95,9 +119,13 @@ async function bootstrap() {
       : 3000;
   await app.listen(port, '0.0.0.0');
 
-  Logger.log(`API در حال اجرا روی http://localhost:${port}`, 'Bootstrap');
+  logger.log(`API در حال اجرا روی http://localhost:${port}`, 'Bootstrap');
+  logger.log(
+    `سطح لاگ: ${logger.currentLevel} • فایل: ${logger.logFilePath ?? 'غیرفعال'}`,
+    'Bootstrap',
+  );
   if (process.env.NODE_ENV !== 'production') {
-    Logger.log(
+    logger.log(
       `Swagger در دسترس است روی http://localhost:${port}/api`,
       'Bootstrap',
     );
@@ -105,6 +133,6 @@ async function bootstrap() {
 }
 
 bootstrap().catch((error) => {
-  Logger.error('راه‌اندازی برنامه با خطا مواجه شد', error, 'Bootstrap');
+  logger.error('راه‌اندازی برنامه با خطا مواجه شد', error, 'Bootstrap');
   process.exit(1);
 });
